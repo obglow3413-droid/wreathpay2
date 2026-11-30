@@ -44,6 +44,9 @@ export default function SiteFooter() {
           <Link href="/about" className="underline hover:text-muted">
             서비스소개
           </Link>
+          <Link href="/why" className="underline hover:text-muted">
+            실제 지급 내역
+          </Link>
           <Link href="/pricing" className="underline hover:text-muted">
             시세조회
           </Link>
