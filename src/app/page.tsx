@@ -15,6 +15,7 @@ import BulkSection from "@/components/home/BulkSection";
 import FloatingPaybackCta from "@/components/home/FloatingPaybackCta";
 import { ServiceTabProvider } from "@/components/home/ServiceTabContext";
 import Reveal from "@/components/ui/Reveal";
+import WhySection from "@/components/home/WhySection";
 
 export const metadata: Metadata = {
   title: { absolute: HOME_TITLE },
@@ -41,6 +42,11 @@ export default async function HomePage({
         <Reveal>
           <LiveFeed demo={demo === "1"} />
         </Reveal>
+        {demo !== "1" && (
+          <Reveal>
+            <WhySection compact />
+          </Reveal>
+        )}
         <Reveal>
           <SimpleSteps />
         </Reveal>
