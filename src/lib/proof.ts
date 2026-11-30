@@ -66,15 +66,6 @@ export function man(amount: number): string {
   return `${Number.isInteger(v) ? v : v.toFixed(1)}만원`;
 }
 
-/** 타 서비스와의 조건 비교. 타 서비스 쪽 값은 COMPARE_CHECKED_ON 에 공개 안내문에서 직접 확인한 내용만 적는다. */
-export const COMPARE_CHECKED_ON = "2026년 12월 1일";
-export const COMPARE_ROWS: { item: string; ours: string; others: string }[] = [
-  { item: "페이백 시작 수량", ours: "1개부터", others: "10개 이상부터 검토" },
-  { item: "소량·상가 화환 수거비", ours: "0원", others: "1개 2만원부터" },
-  { item: "근조 20~29개 예상 페이백", ours: "9만~15만원", others: "최대 14만원" },
-  { item: "근조 30~49개 예상 페이백", ours: "15만~25만원", others: "최대 19만원" },
-];
-
 export const WHY_FAQ: { q: string; a: string }[] = [
   {
     q: "화환 무료 수거, 정말 비용이 없나요?",

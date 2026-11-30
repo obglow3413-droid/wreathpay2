@@ -6,9 +6,9 @@ import { WHY_FAQ } from "@/lib/proof";
 import { breadcrumbLd, faqLd } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "화환 무료 수거·페이백, 숫자로 비교하기",
+  title: "화환 무료 수거·페이백, 실제 지급 내역 공개",
   description:
-    "화환 수거 서비스를 고르기 전에 숫자로 확인하세요. 수거비 0원, 1개부터 페이백, 수량별 실제 지급 내역과 다른 수거 서비스와의 조건 비교를 근거와 함께 공개합니다.",
+    "행사 끝난 화환, 버리면 0원이고 맡기면 현금입니다. 수거비 0원, 1개부터 페이백. 수량별 실제 지급 범위와 평균을 정산 기록 그대로 공개합니다.",
   alternates: { canonical: "/why" },
 };
 export const revalidate = 600;
@@ -18,7 +18,7 @@ export default function WhyPage() {
     <div className="flex min-h-dvh flex-col pb-12">
       <BackHeader />
       <JsonLd data={faqLd(WHY_FAQ)} />
-      <JsonLd data={breadcrumbLd([{ name: "홈", path: "/" }, { name: "숫자로 비교하기", path: "/why" }])} />
+      <JsonLd data={breadcrumbLd([{ name: "홈", path: "/" }, { name: "실제 지급 내역", path: "/why" }])} />
       <main className="flex-1">
         <WhySection />
         <section className="border-t border-line bg-ivory">

@@ -45,7 +45,7 @@ export default function SiteFooter() {
             서비스소개
           </Link>
           <Link href="/why" className="underline hover:text-muted">
-            숫자로 비교하기
+            실제 지급 내역
           </Link>
           <Link href="/pricing" className="underline hover:text-muted">
             시세조회
