@@ -123,7 +123,7 @@ export default function PlaceBrowser({ places }: { places: Item[] }) {
                   {p.isPartner && <span className="shrink-0 rounded-full bg-brand-tint px-2 py-0.5 text-[10.5px] font-bold text-brass">제휴</span>}
                 </span>
                 <span className="mt-0.5 block truncate text-[12.5px] text-muted">
-                  {KIND_LABEL[p.kind]} · {p.address}
+                  {p.name.includes(KIND_LABEL[p.kind]) ? p.address : `${KIND_LABEL[p.kind]} · ${p.address}`}
                 </span>
               </span>
               <ChevronRight size={17} className="shrink-0 text-muted-light" />

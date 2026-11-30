@@ -17,7 +17,17 @@ interface FeedData {
 /** 주소에서 "시/도 + 구/군" 정도까지만 노출 (개인정보 보호, 상세주소는 제외) */
 function toRegionLabel(address: string): string {
   const parts = address.trim().split(/\s+/).filter(Boolean);
-  return parts.slice(0, 2).join(" ") || "수도권";
+  // 시·도, 시·군·구로 끝나는 말만 보여준다. 주소가 "부천로3-1"처럼 도로명·동으로 시작해도 그대로 노출되지 않게.
+  const SIDO = /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(특별시|광역시|특별자치시|특별자치도|도|시)?$|^(충청|전라|경상)(북|남)도$/;
+  const SIGUNGU = /^[가-힣]{1,6}(시|군|구)$/;
+  const out: string[] = [];
+  for (const p of parts.slice(0, 3)) {
+    if (out.length === 0 && SIDO.test(p)) out.push(p.replace(/(특별시|광역시|특별자치시|특별자치도)$/, ""));
+    else if (SIGUNGU.test(p)) out.push(p);
+    else break;
+    if (out.length === 2) break;
+  }
+  return out.join(" ") || "수도권";
 }
 
 function toRelativeTime(iso: string): string {

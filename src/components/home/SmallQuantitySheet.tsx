@@ -17,7 +17,7 @@ const RULES = [
 
 /**
  * "소량도 페이백" 안내 버튼 + 하단 시트.
- * 수거 기준: 하루 기사 10분이 서울 권역을 나눠 돌며 회수하고, 소량은 권역 기사들이 돌면서 실어간다.
+ * 수거 기준: 하루 기사 10분이 서울·수도권을 나눠 돌며 회수하고, 소량은 권역 기사들이 돌면서 실어간다.
  */
 export default function SmallQuantitySheet({ ctaHref }: { ctaHref: string }) {
   const [open, setOpen] = useState(false);
@@ -69,7 +69,7 @@ export default function SmallQuantitySheet({ ctaHref }: { ctaHref: string }) {
             </ul>
 
             <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-              하루 기사님 10분이 서울 권역을 나눠 돌며 회수하고 있어요. 소량은 권역 기사님이 순회하면서 실어가고,
+              하루 기사님 10분이 서울·수도권을 나눠 돌며 회수하고 있어요. 소량은 권역 기사님이 순회하면서 실어가고,
               방문 시간대는 신청하신 일정에 맞춰 안내해 드립니다.
             </p>
 

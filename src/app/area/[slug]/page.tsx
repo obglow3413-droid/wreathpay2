@@ -62,7 +62,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
               <Link href={`/places/${p.slug}`} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-4 py-3.5">
                 <span className="min-w-0">
                   <span className="block truncate text-[14.5px] font-bold">{p.name}</span>
-                  <span className="mt-0.5 block truncate text-[12.5px] text-muted">{PLACE_KIND_LABEL[p.kind]} · {p.address}</span>
+                  <span className="mt-0.5 block truncate text-[12.5px] text-muted">{p.name.includes(PLACE_KIND_LABEL[p.kind]) ? p.address : `${PLACE_KIND_LABEL[p.kind]} · ${p.address}`}</span>
                 </span>
                 <ChevronRight size={17} className="shrink-0 text-muted-light" />
               </Link>

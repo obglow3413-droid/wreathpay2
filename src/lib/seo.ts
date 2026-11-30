@@ -3,7 +3,7 @@ export const SITE_URL = "https://kkotpay.kr";
 export const SITE_NAME = "KKOT PAY(꽃페이)";
 export const HOME_TITLE = "화환 수거·페이백 KKOT PAY(꽃페이) | 근조화환·축하화환 방문수거";
 export const HOME_DESCRIPTION =
-  "화환 수거는 KKOT PAY(꽃페이). 장례식 근조화환, 결혼식·개업 축하화환을 사진 한 장으로 신청하면 전담기사가 방문수거하고 수량·상태에 따라 페이백해 드려요. 수거비 0원, 서울·경기.";
+  "화환 수거는 KKOT PAY(꽃페이). 장례식 근조화환, 결혼식·개업 축하화환을 사진 한 장으로 신청하면 전담기사가 방문수거하고 수량·상태에 따라 페이백해 드려요. 수거비 0원, 서울·수도권.";
 
 export const organizationLd = {
   "@context": "https://schema.org",
@@ -28,7 +28,7 @@ export const websiteLd = {
   publisher: { "@id": `${SITE_URL}/#organization` },
 };
 
-/** 서비스 설명: 화환 수거·매입(페이백), 서울·경기 */
+/** 서비스 설명: 화환 수거·매입(페이백), 서울·수도권 */
 export const serviceLd = {
   "@context": "https://schema.org",
   "@type": "Service",

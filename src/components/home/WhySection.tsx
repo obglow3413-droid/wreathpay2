@@ -18,7 +18,7 @@ export default async function WhySection({ compact = false }: { compact?: boolea
     numbers.push({ value: man(s.maxPayback), label: "1건 최고 지급액", basis: "정산 완료 기록 중" });
   }
   numbers.push({ value: "0원", label: "수거비", basis: "수량과 관계없이" });
-  if (s.venueCount > 0) numbers.push({ value: `${s.venueCount.toLocaleString("ko-KR")}곳`, label: "안내 중인 장례식장·웨딩홀", basis: "서울·경기" });
+  if (s.venueCount > 0) numbers.push({ value: `${s.venueCount.toLocaleString("ko-KR")}곳`, label: "안내 중인 장례식장·웨딩홀", basis: "서울·수도권" });
 
   return (
     <section className="border-t border-line bg-ivory">

@@ -60,7 +60,7 @@ export default function SimpleSteps() {
         >
           <span>
             <span className="block text-[15px] font-bold">📍 장례식장·웨딩홀로 찾기</span>
-            <span className="mt-0.5 block text-[12.5px] text-muted">서울·경기 장소를 고르면 주소가 자동으로 채워져요</span>
+            <span className="mt-0.5 block text-[12.5px] text-muted">서울·수도권 장소를 고르면 주소가 자동으로 채워져요</span>
           </span>
           <ChevronRight size={18} className="text-muted" />
         </Link>

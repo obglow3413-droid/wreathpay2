@@ -5,8 +5,8 @@ import PlaceBrowser from "@/components/places/PlaceBrowser";
 import { getAllPlaces } from "@/lib/places";
 
 export const metadata: Metadata = {
-  title: "서울·경기 장례식장·웨딩홀 화환 수거 가능 장소",
-  description: "서울·경기 장례식장·웨딩홀별 화환 수거 안내. 장소를 고르면 주소가 채워진 상태로 바로 수거를 신청할 수 있어요.",
+  title: "서울·수도권 장례식장·웨딩홀 화환 수거 가능 장소",
+  description: "서울·수도권 장례식장·웨딩홀별 화환 수거 안내. 장소를 고르면 주소가 채워진 상태로 바로 수거를 신청할 수 있어요.",
   alternates: { canonical: "/places" },
 };
 
@@ -19,7 +19,7 @@ export default async function PlacesPage() {
       <BackHeader />
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8">
         <p className="text-[12.5px] font-semibold tracking-wide text-brass">PLACES</p>
-        <h1 className="mt-2 text-[22px] font-extrabold leading-snug md:text-[28px]">서울·경기 화환 수거 가능 장소</h1>
+        <h1 className="mt-2 text-[22px] font-extrabold leading-snug md:text-[28px]">서울·수도권 화환 수거 가능 장소</h1>
         <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
           장소를 고르면 주소가 채워진 상태로 수거 신청을 시작할 수 있어요. 목록에 없는 곳도 신청할 수 있습니다.
         </p>
