@@ -89,6 +89,10 @@ export default function Hero() {
               </Link>
             </div>
 
+            <Link href="/reserve" className="mt-3 inline-block text-[13.5px] font-semibold text-foreground underline underline-offset-4">
+              행사 전이라면 사진 없이 미리 예약 →
+            </Link>
+
             <p className="mt-4 text-[12.5px] text-muted">{content.footNote}</p>
             <SmallQuantitySheet ctaHref={content.ctaHref} />
           </div>

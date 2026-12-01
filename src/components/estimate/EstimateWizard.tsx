@@ -160,6 +160,16 @@ export default function EstimateWizard({
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
   // 기사님 배정 방식: 빠른 배정(담당자가 가장 빠른 일정 안내) / 날짜 직접 선택
   const [dispatchMode, setDispatchMode] = useState<"fast" | "date">("fast");
+  // 행사 전 미리 예약: 아직 화환이 없어 사진을 올릴 수 없는 사람은 사진 없이 날짜·장소만으로 접수한다
+  const [noPhoto, setNoPhoto] = useState(false);
+  function startWithoutPhoto() {
+    setError(null);
+    setNoPhoto(true);
+    setDispatchMode("date");
+    setPickupDate(""); // 내일로 기본 선택된 채 넘어가지 않도록, 행사 날짜를 직접 고르게 한다
+    // 사진·AI 예상 금액 단계를 건너뛰고 다음 입력 단계로
+    setStepIndex(steps.indexOf("estimate") + 1);
+  }
 
   const aiOk = aiState === "done" && aiEstimate?.status === "ok";
   const aiFinalCount: number | null = !aiOk
@@ -251,6 +261,7 @@ export default function EstimateWizard({
     const picked = Array.from(files);
     const compressed = await Promise.all(picked.map(compressImage));
     setImages((prev) => [...prev, ...compressed].slice(0, MAX_IMAGES));
+    setNoPhoto(false);
     track("photo_added");
   }
 
@@ -323,6 +334,7 @@ export default function EstimateWizard({
       }
       formData.append("dispatchMode", dispatchMode);
       formData.append("ribbonWanted", ribbonWanted ? "1" : "0");
+      if (noPhoto && images.length === 0) formData.append("reserve", "1");
       {
         // 유입 경로: 장소 페이지에서 왔으면 그 장소, 아니면 친구 추천 코드(홈에서 저장해 둔 값)
         let ref = initialPlace?.slug ? `place:${initialPlace.slug}` : "";
@@ -356,7 +368,7 @@ export default function EstimateWizard({
       try {
         sessionStorage.setItem(`kkotpay:phone:${data.requestNo}`, customerPhone);
       } catch {}
-      track("submit_done");
+      track(noPhoto && images.length === 0 ? "reserve_done" : "submit_done");
       router.push(`/estimate/complete?req=${data.requestNo}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "신청 처리 중 문제가 발생했어요.");
@@ -412,6 +424,23 @@ export default function EstimateWizard({
           </div>
           <p className="mt-2 text-[12px] text-muted-light">최대 {MAX_IMAGES}장까지 업로드할 수 있어요.</p>
           <NextButton disabled={images.length === 0} onClick={goNext} />
+
+          {/* 행사 전이라 아직 화환(사진)이 없는 사람을 위한 길 */}
+          {images.length === 0 && (
+            <div className="mt-5 rounded-xl border border-border bg-surface px-4 py-4">
+              <p className="text-[14px] font-bold">아직 행사 전이라 사진이 없나요?</p>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                사진 없이 날짜와 장소만으로 미리 예약할 수 있어요. 사진은 행사 당일에 보내주시면 됩니다.
+              </p>
+              <button
+                type="button"
+                onClick={startWithoutPhoto}
+                className="mt-3 flex h-12 w-full items-center justify-center rounded-xl border border-forest bg-white text-[14.5px] font-bold text-foreground"
+              >
+                사진 없이 미리 예약하기
+              </button>
+            </div>
+          )}
 
           {/* 숨겨진 파일 입력 2종: 갤러리 선택용 / 카메라 촬영용 */}
           <input
@@ -568,8 +597,9 @@ export default function EstimateWizard({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-[13.5px] font-medium">기사님 배정 신청</label>
-              <div className="grid grid-cols-2 gap-2">
+              <label className="mb-1.5 block text-[13.5px] font-medium">{noPhoto ? "행사 날짜(수거 희망일)" : "기사님 배정 신청"}</label>
+              {noPhoto && <p className="mb-2 text-[12px] leading-relaxed text-muted">미리 예약이라 날짜를 정해 주세요. 나중에 &lsquo;내 접수 조회&rsquo;에서 바꿀 수 있어요.</p>}
+              <div className={noPhoto ? "hidden" : "grid grid-cols-2 gap-2"}>
                 <OptionCard label="빠른 배정" compact selected={dispatchMode === "fast"} onClick={() => setDispatchMode("fast")} />
                 <OptionCard label="날짜 선택" compact selected={dispatchMode === "date"} onClick={() => setDispatchMode("date")} />
               </div>
@@ -583,8 +613,8 @@ export default function EstimateWizard({
             {dispatchMode === "date" && (
             <>
             <div>
-              <label className="mb-1.5 block text-[13.5px] font-medium">수거 희망일</label>
-              <div className="grid grid-cols-3 gap-2">
+              {!noPhoto && <label className="mb-1.5 block text-[13.5px] font-medium">수거 희망일</label>}
+              <div className={noPhoto ? "hidden" : "grid grid-cols-3 gap-2"}>
                 {DATE_SHORTCUTS.map((d) => {
                   const value = daysFromNow(d.offset);
                   return (
@@ -603,7 +633,7 @@ export default function EstimateWizard({
                 value={pickupDate}
                 min={daysFromNow(0)}
                 onChange={(e) => setPickupDate(e.target.value)}
-                className="mt-2 h-12 w-full rounded-lg border border-border px-4 text-[15px]"
+                className={`${noPhoto ? "" : "mt-2 "}h-12 w-full rounded-lg border border-border px-4 text-[15px]`}
               />
             </div>
 
