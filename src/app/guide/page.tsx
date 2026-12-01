@@ -8,7 +8,7 @@ import { faqLd } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "화환 수거 이용안내·자주 묻는 질문",
-  description: "화환 수거 신청 방법 3단계와 자주 묻는 질문. 수거 가능 수량, 정산 시점, 장례식장·웨딩홀 수거, 리본 명단 정리까지 안내합니다.",
+  description: "화환 수거 신청 방법과 자주 묻는 질문. 수거 가능 수량, 정산 시점, 장례식장·웨딩홀 수거, 리본 명단 정리까지 안내합니다.",
   alternates: { canonical: "/guide" },
 };
 

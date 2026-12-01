@@ -53,7 +53,7 @@ export default async function InfoArticlePage({ params }: { params: Promise<{ sl
         </Link>
 
         <div className="mt-8">
-          <PaybackCalculator />
+          <PaybackCalculator defaultKind={a.slug === "wedding-wreath" ? "wedding" : a.slug === "opening-wreath" ? "opening" : "funeral"} />
         </div>
 
         <section className="mt-10">
