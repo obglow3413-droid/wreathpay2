@@ -88,7 +88,7 @@ export default function SignupForm() {
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 py-16">
       <div className="fade-up text-center">
         <p className="text-[13px] font-semibold text-brand">
-          {mode === "signup" ? "1초만에 가입하기" : "다시 만나서 반가워요"}
+          {mode === "signup" ? "1초 만에 가입하기" : "다시 만나서 반가워요"}
         </p>
         <h1 className="mt-3 text-[22px] font-extrabold leading-snug">
           {mode === "signup" ? (

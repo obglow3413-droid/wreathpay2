@@ -107,7 +107,7 @@ export default async function StatusPage() {
     return (
       <EmptyState
         title="로그인하면 접수현황을 볼 수 있어요"
-        desc="이메일로 1초만에 가입하고, 내 신청 내역과 페이백 지급현황을 한눈에 확인해보세요."
+        desc="이메일로 1초 만에 가입하고, 내 신청 내역과 페이백 지급현황을 한눈에 확인해보세요."
         ctaHref="/signup"
         ctaLabel="가입 / 로그인 하러 가기"
         secondaryHref="/status/lookup"
