@@ -4,6 +4,10 @@ import { notFound } from "next/navigation";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import RequestDetailForm from "@/components/admin/RequestDetailForm";
+import CancelRequestButton from "@/components/admin/CancelRequestButton";
+import CustomerCopyPanel from "@/components/admin/CustomerCopyPanel";
+import { CANCEL_ACTION, type CancelInfo } from "@/lib/requestCancel";
+import { QUANTITY_RANGE_LABEL, type QuantityRange } from "@/lib/types";
 
 export default async function AdminRequestDetailPage({
   params,
@@ -56,9 +60,57 @@ export default async function AdminRequestDetailPage({
     })
   );
 
+  const customer = (Array.isArray(requestRow.customers) ? requestRow.customers[0] : requestRow.customers) as
+    | { name: string; phone: string }
+    | null;
+  const po = Array.isArray(requestRow.pickup_orders) ? requestRow.pickup_orders[0] : requestRow.pickup_orders;
+  const quantityLabel = QUANTITY_RANGE_LABEL[requestRow.quantity_range as QuantityRange] ?? String(requestRow.quantity_range ?? "-");
+  const quantityText = po?.actual_quantity ? `${quantityLabel} (실수량 ${po.actual_quantity}개)` : quantityLabel;
+  const fullAddress = [requestRow.address, requestRow.address_detail].filter(Boolean).join(" ");
+  const copyItems = [
+    { label: "이름", value: customer?.name || "-" },
+    { label: "연락처", value: customer?.phone || "-" },
+    { label: "주소", value: fullAddress || "-" },
+    { label: "장소", value: requestRow.place_name || "-" },
+    { label: "수량", value: quantityText },
+    { label: "요청일", value: [requestRow.pickup_date, requestRow.pickup_time_slot].filter(Boolean).join(" ") || "-" },
+  ];
+
+  const isCancelled = requestRow.status === "cancelled";
+  let cancelInfo: CancelInfo | null = null;
+  if (isCancelled) {
+    const { data: logs } = await storageClient
+      .from("admin_audit_log")
+      .select("detail, created_at")
+      .eq("action", CANCEL_ACTION)
+      .eq("target_id", id)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const d = (logs?.[0]?.detail ?? null) as { reason?: string; memo?: string; prevStatus?: string } | null;
+    cancelInfo = { reason: d?.reason ?? null, memo: d?.memo ?? null, prevStatus: d?.prevStatus ?? null, at: logs?.[0]?.created_at ?? null };
+  }
+
   return (
     <div>
       <BackLink />
+      {isCancelled && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-[13.5px] text-red-700">
+          <b>취소된 접수</b>
+          {cancelInfo?.reason ? ` · 사유: ${cancelInfo.reason}` : ""}
+          {cancelInfo?.memo ? ` · 메모: ${cancelInfo.memo}` : ""}
+          {cancelInfo?.at ? ` · ${new Date(cancelInfo.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}` : ""}
+        </div>
+      )}
+      <CustomerCopyPanel items={copyItems} />
+      <div className="mt-4 max-w-xs">
+        <CancelRequestButton
+          requestId={id}
+          requestNo={requestRow.request_no}
+          quantityLabel={quantityText}
+          cancelled={isCancelled}
+          variant="full"
+        />
+      </div>
       <RequestDetailForm
         request={requestRow}
         imageUrls={imageUrls.filter((u): u is string => Boolean(u))}

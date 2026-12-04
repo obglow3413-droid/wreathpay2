@@ -15,6 +15,9 @@ import RequestQuickActions from "@/components/admin/RequestQuickActions";
 import AutoEstimateButton from "@/components/admin/AutoEstimateButton";
 import { suggestPayback } from "@/lib/pricing";
 import DeleteRequestButton from "@/components/admin/DeleteRequestButton";
+import CancelRequestButton from "@/components/admin/CancelRequestButton";
+import { createServiceRoleClient } from "@/lib/supabase/server";
+import { CANCEL_ACTION } from "@/lib/requestCancel";
 
 interface SearchParams {
   date?: string;
@@ -41,7 +44,8 @@ async function getWreathRequests(filters: SearchParams): Promise<EstimateRequest
   }
   if (filters.region) query = query.ilike("address", `%${filters.region}%`);
   if (filters.eventType) query = query.eq("event_type", filters.eventType);
-  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.status === "active") query = query.neq("status", "cancelled");
+  else if (filters.status) query = query.eq("status", filters.status);
 
   const { data, error } = await query;
   if (error) throw error;
@@ -59,6 +63,29 @@ async function getRequests(filters: SearchParams): Promise<EstimateRequestRow[]>
   }
 }
 
+/** 취소된 건의 마지막 취소 사유(admin_audit_log). 실패해도 목록은 그대로 보여준다. */
+async function getCancelReasons(ids: string[]): Promise<Record<string, string>> {
+  if (ids.length === 0) return {};
+  try {
+    const svc = await createServiceRoleClient();
+    const { data } = await svc
+      .from("admin_audit_log")
+      .select("target_id, detail, created_at")
+      .eq("action", CANCEL_ACTION)
+      .in("target_id", ids)
+      .order("created_at", { ascending: true });
+    const map: Record<string, string> = {};
+    for (const row of data ?? []) {
+      const d = row.detail as { reason?: string; memo?: string } | null;
+      if (row.target_id && d?.reason) map[row.target_id] = d.memo ? `${d.reason} · ${d.memo}` : d.reason;
+    }
+    return map;
+  } catch (e) {
+    console.error("[admin requests cancel reasons]", e);
+    return {};
+  }
+}
+
 export default async function AdminRequestsPage({
   searchParams,
 }: {
@@ -67,13 +94,15 @@ export default async function AdminRequestsPage({
   const filters = await searchParams;
   const rows = await getRequests(filters);
   const configured = isSupabaseConfigured();
+  const cancelReasons = await getCancelReasons(rows.filter((r) => r.status === "cancelled").map((r) => r.id));
+  const cancelledCount = rows.filter((r) => r.status === "cancelled").length;
 
   return (
     <div>
       <div className="flex items-center justify-between">
         <h1 className="text-[20px] font-bold">신청목록</h1>
         <span className="flex items-center gap-3 text-[13px] text-muted">
-          <AutoEstimateButton />총 {rows.length}건
+          <AutoEstimateButton />총 {rows.length}건{cancelledCount > 0 ? ` (취소 ${cancelledCount}건)` : ""}
         </span>
       </div>
 
@@ -113,7 +142,10 @@ export default async function AdminRequestsPage({
               </tr>
             )}
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-surface">
+              <tr
+                key={r.id}
+                className={`border-b border-border last:border-0 hover:bg-surface ${r.status === "cancelled" ? "bg-red-50/40 text-muted" : ""}`}
+              >
                 <td className="px-4 py-3">
                   <Link href={`/admin/requests/${r.id}`} className="font-medium text-brand-dark">
                     {r.request_no}
@@ -124,7 +156,17 @@ export default async function AdminRequestsPage({
                 <td className="px-4 py-3 text-muted">{r.customers?.phone ?? "-"}</td>
                 <td className="px-4 py-3">{EVENT_TYPE_LABEL[r.event_type as EventType]}</td>
                 <td className="px-4 py-3 text-muted">{r.address?.split(" ").slice(0, 2).join(" ") ?? "-"}</td>
-                <td className="px-4 py-3">{QUANTITY_RANGE_LABEL[r.quantity_range as QuantityRange]}</td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-flex rounded-md px-2 py-0.5 text-[13px] font-bold ${
+                      r.quantity_range === "1-4" || r.quantity_range === "5-9"
+                        ? "bg-amber-50 text-amber-800"
+                        : "bg-surface text-foreground"
+                    }`}
+                  >
+                    {QUANTITY_RANGE_LABEL[r.quantity_range as QuantityRange]}
+                  </span>
+                </td>
                 <td className="px-4 py-3 tabular-nums">{formatKRW(r.customer_payback_amount ?? 0)}</td>
                 <td className="px-4 py-3 text-muted">
                   {r.pickup_date} · {r.pickup_time_slot}
@@ -137,8 +179,17 @@ export default async function AdminRequestsPage({
                     customerPaybackAmount={Number(r.customer_payback_amount) || 0}
                     suggestion={suggestPayback(r.event_type, r.quantity_range)}
                   />
+                  {r.status === "cancelled" && cancelReasons[r.id] && (
+                    <p className="mt-1 text-[11.5px] text-red-600">사유: {cancelReasons[r.id]}</p>
+                  )}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <CancelRequestButton
+                    requestId={r.id}
+                    requestNo={r.request_no}
+                    quantityLabel={QUANTITY_RANGE_LABEL[r.quantity_range as QuantityRange]}
+                    cancelled={r.status === "cancelled"}
+                  />
                   <DeleteRequestButton requestId={r.id} requestNo={r.request_no} />
                 </td>
               </tr>

@@ -47,6 +47,7 @@ export default function RequestFilters() {
         className="h-10 rounded-lg border border-border px-3 text-[13.5px]"
       >
         <option value="">상태 전체</option>
+        <option value="active">취소 제외</option>
         {Object.entries(STATUS_LABEL).map(([key, label]) => (
           <option key={key} value={key}>
             {label}
