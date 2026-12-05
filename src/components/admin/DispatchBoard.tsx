@@ -135,7 +135,7 @@ export default function DispatchBoard() {
       {err && <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-[13px] text-red-600">{err}</p>}
       {b && !b.summary.smsConfigured && (
         <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
-          <b>문자 발송이 아직 설정되지 않았어요.</b> 기사 접속 링크·새 콜 알림·고객 알림 문자가 나가지 않아요. 그동안은 기사 관리에서 <b>링크 복사</b> → 카톡으로 보내주세요. (알리고 API 키·발신번호를 설정하면 자동 발송돼요)
+          <b>문자 발송이 아직 설정되지 않았어요.</b> 새 콜 알림·고객 알림 문자가 나가지 않아요. 기사님은 <b>kkotpay.kr/kd</b> 에서 휴대폰 번호 + 차량번호 뒤 4자리로 바로 들어올 수 있어요(링크 복사 → 카톡 전달도 가능). (알리고 API 키·발신번호를 설정하면 자동 발송돼요)
         </div>
       )}
       {newLink && (

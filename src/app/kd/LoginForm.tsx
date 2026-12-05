@@ -9,21 +9,26 @@ const fmtPhone = (v: string) => {
 };
 
 /**
- * 기사 앱 첫 화면(접속 전). 기사 등록은 꽃페이 관제에서 하고, 기사님은 문자로 받은 전용 링크로 바로 들어온다.
- * 링크를 잃어버렸으면 번호를 넣어 다시 받는다(비밀번호 없음).
+ * 기사 앱 첫 화면. 관제에 등록된 기사님은 휴대폰 번호 + 차량번호 뒤 4자리로 바로 들어온다(문자·비밀번호 없음).
+ * 관제가 보내준 전용 링크(/kd/go/…)로 들어와도 된다.
  */
 export default function LoginForm({ linkError = false }: { linkError?: boolean }) {
   const [phone, setPhone] = useState("");
+  const [plate, setPlate] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(linkError ? "링크가 만료됐거나 사용할 수 없어요. 아래에서 새 링크를 받아주세요." : null);
+  const [msg, setMsg] = useState<string | null>(linkError ? "링크를 사용할 수 없어요. 아래에 번호를 넣고 들어와 주세요." : null);
 
-  async function send(e: React.FormEvent) {
+  async function enter(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res = await fetch("/api/kd/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
+    setMsg(null);
+    const res = await fetch("/api/kd/enter", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, plate }) });
     const json = await res.json().catch(() => ({}));
-    setBusy(false);
-    setMsg(res.ok ? `📩 ${json.message ?? "문자를 보냈어요."} 문자의 링크를 누르면 바로 들어와요.` : (json.error ?? "보내지 못했어요."));
+    if (!res.ok) {
+      setBusy(false);
+      return setMsg(json.error ?? "들어가지 못했어요.");
+    }
+    window.location.reload();
   }
 
   return (
@@ -34,14 +39,9 @@ export default function LoginForm({ linkError = false }: { linkError?: boolean }
         <br />
         운임 보고 바로 잡으세요
       </h1>
-      <p className="mt-3 text-[14px] leading-relaxed text-white/60">
-        꽃페이 화환 전용 호루 기사님 전용 앱이에요.
-        <br />
-        관제에서 등록해 드린 뒤 <b className="text-white">문자로 받은 링크</b>를 누르면 바로 들어와요.
-      </p>
+      <p className="mt-3 text-[14px] leading-relaxed text-white/60">꽃페이 화환 전용 호루 기사님 전용 앱이에요.</p>
 
-      <form onSubmit={send} className="mt-10 space-y-3">
-        <p className="text-[13px] font-semibold text-white/70">링크를 잃어버리셨나요?</p>
+      <form onSubmit={enter} className="mt-10 space-y-3">
         <input
           inputMode="tel"
           autoComplete="tel"
@@ -50,10 +50,19 @@ export default function LoginForm({ linkError = false }: { linkError?: boolean }
           placeholder="등록한 휴대폰 번호"
           className="h-14 w-full rounded-xl bg-white/10 px-4 text-[17px] text-white outline-none placeholder:text-white/40 focus:bg-white/15"
         />
+        <input
+          inputMode="numeric"
+          maxLength={4}
+          value={plate}
+          onChange={(e) => setPlate(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          placeholder="차량번호 뒤 4자리 (예: 3456)"
+          className="h-14 w-full rounded-xl bg-white/10 px-4 text-[17px] tracking-widest text-white outline-none placeholder:tracking-normal placeholder:text-white/40 focus:bg-white/15"
+        />
         {msg && <p className="rounded-lg bg-white/10 px-4 py-2.5 text-[13.5px] leading-relaxed text-white/85">{msg}</p>}
         <button disabled={busy} className="h-14 w-full rounded-xl bg-brass text-[17px] font-extrabold disabled:opacity-60">
-          {busy ? "보내는 중…" : "접속 링크 문자로 받기"}
+          {busy ? "들어가는 중…" : "들어가기"}
         </button>
+        <p className="text-center text-[12px] text-white/45">한 번 들어오면 이 휴대폰에서는 계속 로그인돼 있어요.</p>
       </form>
 
       <p className="mt-auto pt-10 text-center text-[12.5px] leading-relaxed text-white/45">
