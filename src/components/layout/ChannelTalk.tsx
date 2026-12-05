@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * 채널톡 위젯. NEXT_PUBLIC_CHANNEL_PLUGIN_KEY(채널톡 관리자 > 설치 > 플러그인 키)가 설정된 경우에만 로드.
  * 키가 없으면 아무것도 하지 않으며, 상단 말풍선 아이콘은 기존처럼 채널톡 링크로 연결된다.
  */
 export default function ChannelTalk() {
+  const pathname = usePathname();
+  // 기사 앱(/driver/링크)에서는 상담 버튼이 배차 버튼을 가리지 않도록 띄우지 않는다
+  const hidden = pathname?.startsWith("/driver/");
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_CHANNEL_PLUGIN_KEY;
-    if (!key || document.getElementById("channel-talk-sdk")) return;
+    if (hidden || !key || document.getElementById("channel-talk-sdk")) return;
 
     const s = document.createElement("script");
     s.id = "channel-talk-sdk";
@@ -20,7 +24,7 @@ export default function ChannelTalk() {
       w.ChannelIO?.("boot", { pluginKey: key, language: "ko" });
     };
     document.head.appendChild(s);
-  }, []);
+  }, [hidden]);
 
   return null;
 }

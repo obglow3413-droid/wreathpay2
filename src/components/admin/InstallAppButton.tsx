@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 /** 꽃페이 ERP를 PC 바탕화면·휴대폰 홈 화면에 앱으로 설치하는 버튼. 이미 앱으로 열려 있으면 숨긴다. */
-export default function InstallAppButton({ className = "" }: { className?: string }) {
+export default function InstallAppButton({ className = "", appName = "꽃페이 ERP" }: { className?: string; appName?: string }) {
   const [evt, setEvt] = useState<BIPEvent | null>(null);
   const [installed, setInstalled] = useState(true); // 서버 렌더 때는 숨겨 두고, 브라우저에서 판단
   const [guide, setGuide] = useState(false);
@@ -69,7 +69,7 @@ export default function InstallAppButton({ className = "" }: { className?: strin
       {guide && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={() => setGuide(false)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-[14px]" onClick={(e) => e.stopPropagation()}>
-            <p className="text-[16px] font-bold">꽃페이 ERP 설치 방법</p>
+            <p className="text-[16px] font-bold">{appName} 설치 방법</p>
             <ol className="mt-3 list-decimal space-y-2 pl-5 leading-relaxed">
               {platform === "ios" && (
                 <>
@@ -95,7 +95,7 @@ export default function InstallAppButton({ className = "" }: { className?: strin
                 <>
                   <li><b>Chrome</b> 또는 <b>Edge</b>로 이 페이지를 엽니다.</li>
                   <li>주소창 오른쪽 <b>설치 아이콘(⊕)</b>을 누르거나, <b>⋮ 메뉴 → 전송, 저장 및 공유 → 페이지를 앱으로 설치</b>를 누릅니다.</li>
-                  <li>바탕화면·작업표시줄에 <b>꽃페이 ERP</b> 아이콘이 생겨요.</li>
+                  <li>바탕화면·작업표시줄에 <b>{appName}</b> 아이콘이 생겨요.</li>
                 </>
               )}
             </ol>

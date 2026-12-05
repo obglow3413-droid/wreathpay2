@@ -4,6 +4,7 @@ import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/supabase/config";
 import CopyButton from "@/components/status/CopyButton";
 import DriverApplicationActions from "@/components/admin/DriverApplicationActions";
+import SendDriverLinkButton from "@/components/admin/SendDriverLinkButton";
 
 interface ApplicationRow {
   id: string;
@@ -79,9 +80,9 @@ export default async function AdminDriversPage() {
       </p>
 
       <section className="mt-6 rounded-xl border border-border bg-white p-5">
-        <h2 className="text-[15px] font-bold">배차 기사 전용 링크</h2>
+        <h2 className="text-[15px] font-bold">기사 배차 앱 링크</h2>
         <p className="mt-1 text-[12.5px] text-muted">
-          기사님께 이 링크를 보내주세요. 로그인 없이 본인에게 배정된 건만 보이고, &ldquo;이동 시작 / 수거 완료&rdquo;를 누를 수 있어요. 링크는 타인에게 공유하지 않도록 안내해 주세요.
+          새 접수가 들어오면 활성 기사님 전원에게 문자로 콜이 가고, 이 링크(기사 앱)에서 운임을 보고 &ldquo;배차 잡기&rdquo; → 고객과 시간 약속 → 출발 → 수거 완료까지 처리해요. 지원서를 승인하면 링크가 문자로 자동 발송돼요. 링크는 타인에게 공유하지 않도록 안내해 주세요.
         </p>
         {driverLinks.length === 0 ? (
           <p className="mt-3 text-[13px] text-muted">등록된 기사가 없어요. 지원서를 승인하면 여기에 나타나요.</p>
@@ -92,7 +93,10 @@ export default async function AdminDriversPage() {
                 <span className="font-medium">
                   {d.name} <span className="text-muted">{d.phone}</span>
                 </span>
-                <CopyButton text={`https://kkotpay.kr/driver/${d.access_token}`} label="링크 복사" />
+                <span className="flex items-center gap-1.5">
+                  <SendDriverLinkButton id={d.id} />
+                  <CopyButton text={`https://kkotpay.kr/driver/${d.access_token}`} label="링크 복사" />
+                </span>
               </li>
             ))}
           </ul>

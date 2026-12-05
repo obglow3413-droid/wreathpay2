@@ -5,12 +5,15 @@ import { QUANTITY_POLICY } from "@/lib/pricing";
 import SettingsForm from "@/components/admin/SettingsForm";
 import HomeStatsForm from "@/components/admin/HomeStatsForm";
 import { getHomeStats } from "@/lib/homeStats";
+import DriverFareForm from "@/components/admin/DriverFareForm";
+import { DEFAULT_FARE, getFareConfig } from "@/lib/fare";
 
 export default async function AdminSettingsPage() {
   const configured = isSupabaseConfigured();
 
   let prices: Record<string, number> = { premium: 80000, a: 50000, b: 30000, c: 10000 };
   let policy = QUANTITY_POLICY;
+  let fareCfg = DEFAULT_FARE;
 
   if (configured) {
     try {
@@ -36,6 +39,7 @@ export default async function AdminSettingsPage() {
         .eq("key", "quantity_policy")
         .single();
       if (policyRow?.value) policy = policyRow.value;
+      fareCfg = await getFareConfig(supabase);
     } catch (e) {
       console.error("[admin settings]", e);
     }
@@ -53,6 +57,7 @@ export default async function AdminSettingsPage() {
       )}
 
       <NotifySettings />
+      <DriverFareForm initial={fareCfg} />
       <SettingsForm initialPrices={prices} initialPolicy={policy} />
       <HomeStatsForm initial={await getHomeStats()} />
     </div>

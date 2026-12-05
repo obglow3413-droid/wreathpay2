@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { auditLog } from "@/lib/adminAuth";
+import { auditLog, isAdminUser } from "@/lib/adminAuth";
+import { DEFAULT_FARE, type FareConfig } from "@/lib/dispatch";
+import { geocode } from "@/lib/geocode";
 
 export async function PATCH(request: Request) {
   try {
@@ -53,6 +55,51 @@ export async function PATCH(request: Request) {
         .upsert({ key: "home_stats", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
       if (error) throw error;
       await auditLog(user.id, "home_stats.update", null, value);
+    }
+
+    // 기사 운임(퀵 기준 + 추가금) 설정. 집하장 주소가 바뀌면 좌표를 다시 찾는다.
+    if (body.driverFare) {
+      if (!(await isAdminUser(user.id))) return NextResponse.json({ error: "권한이 없어요." }, { status: 403 });
+      const f = body.driverFare as Partial<FareConfig>;
+      const n = (x: unknown, def: number, max = 1_000_000) => {
+        const v = Math.round(Number(x));
+        return Number.isFinite(v) && v >= 0 && v <= max ? v : def;
+      };
+      const { data: prevRow } = await supabase.from("system_settings").select("value").eq("key", "driver_fare").maybeSingle();
+      const prev = (prevRow?.value ?? DEFAULT_FARE) as FareConfig;
+      const address = String(f.depot?.address ?? "").trim().slice(0, 200);
+      let lat = prev.depot?.lat ?? null;
+      let lng = prev.depot?.lng ?? null;
+      if (address !== (prev.depot?.address ?? "")) {
+        const g = address ? await geocode(address) : null;
+        lat = g?.lat ?? null;
+        lng = g?.lng ?? null;
+      }
+      const veh = (k: "damas" | "labo" | "ton1") => ({
+        label: DEFAULT_FARE.vehicles[k].label,
+        base: n(f.vehicles?.[k]?.base, DEFAULT_FARE.vehicles[k].base),
+        perKm: n(f.vehicles?.[k]?.perKm, DEFAULT_FARE.vehicles[k].perKm, 20000),
+      });
+      const allowed = ["damas", "labo", "ton1"];
+      const vbq = { ...DEFAULT_FARE.vehicleByQty };
+      for (const q of Object.keys(vbq) as (keyof typeof vbq)[]) {
+        const v = f.vehicleByQty?.[q];
+        if (v && allowed.includes(v)) vbq[q] = v;
+      }
+      const value: FareConfig = {
+        ...DEFAULT_FARE,
+        bonus: n(f.bonus, DEFAULT_FARE.bonus),
+        depot: { label: String(f.depot?.label ?? "").slice(0, 50), address, lat, lng },
+        fallbackKm: { seoul: n(f.fallbackKm?.seoul, 15, 200), metro: n(f.fallbackKm?.metro, 25, 200) },
+        vehicles: { damas: veh("damas"), labo: veh("labo"), ton1: veh("ton1") },
+        vehicleByQty: vbq,
+      };
+      const { error } = await supabase
+        .from("system_settings")
+        .upsert({ key: "driver_fare", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+      if (error) throw error;
+      await auditLog(user.id, "driver_fare.update", null, value as unknown as Record<string, unknown>);
+      return NextResponse.json({ ok: true, depotFound: address ? lat != null : null });
     }
 
     return NextResponse.json({ ok: true });

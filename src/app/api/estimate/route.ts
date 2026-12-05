@@ -5,6 +5,8 @@ import { clientIp, rateLimitedShared } from "@/lib/rateLimit";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { generateRequestNo } from "@/lib/pricing";
 import { notifyAdmin } from "@/lib/notify";
+import { notifyDriversNewCall } from "@/lib/dispatch";
+import { geocode } from "@/lib/geocode";
 import { filesToAiImages, isAiEstimateConfigured, runAiEstimate } from "@/lib/aiEstimate";
 import { EVENT_TYPE_LABEL, QUANTITY_RANGE_LABEL, type EventType, type QuantityRange } from "@/lib/types";
 import { attachWeddingReferral, WP_CODE_RE } from "@/lib/weddingPartners";
@@ -255,6 +257,13 @@ export async function POST(request: Request) {
         link: `https://kkotpay.kr/admin/requests/${estimateRequest.id}`,
       }
     );
+
+    // 기사 배차 콜: 좌표가 없으면 주소로 찾아 저장(운임 거리 계산용) → 활성 기사 전원에게 새 콜 문자
+    if (!hasCoords) {
+      const g = await geocode(address);
+      if (g) await supabase.from("estimate_requests").update({ address_lat: g.lat, address_lng: g.lng }).eq("id", estimateRequest.id);
+    }
+    await notifyDriversNewCall(estimateRequest.id);
 
     const res = NextResponse.json({ requestNo: estimateRequest.request_no });
     // 이 브라우저를 "이 번호로 신청한 기기"로 표시(계좌 등록·취소 보호용)

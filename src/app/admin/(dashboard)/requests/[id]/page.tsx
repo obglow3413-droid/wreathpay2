@@ -7,6 +7,8 @@ import RequestDetailForm from "@/components/admin/RequestDetailForm";
 import CancelRequestButton from "@/components/admin/CancelRequestButton";
 import CustomerCopyPanel from "@/components/admin/CustomerCopyPanel";
 import PurchaseOrderCard, { type PurchaseOrderData } from "@/components/admin/PurchaseOrderCard";
+import DispatchFareCard from "@/components/admin/DispatchFareCard";
+import { computeFare, getFareConfig } from "@/lib/fare";
 import { CANCEL_ACTION, type CancelInfo } from "@/lib/requestCancel";
 import { EVENT_TYPE_LABEL, QUANTITY_RANGE_LABEL, type EventType, type QuantityRange } from "@/lib/types";
 
@@ -123,6 +125,15 @@ export default async function AdminRequestDetailPage({
     note: (requestRow.customer_note ?? "").trim(),
   };
 
+  const fareCfg = await getFareConfig(storageClient);
+  const autoFare = computeFare(fareCfg, {
+    quantity: requestRow.quantity_range,
+    address: requestRow.address ?? "",
+    lat: requestRow.address_lat,
+    lng: requestRow.address_lng,
+  });
+  const poAny = (po ?? {}) as { fare_override?: number | null; driver_fare?: number | null; claimed_at?: string | null };
+
   const isCancelled = requestRow.status === "cancelled";
   let cancelInfo: CancelInfo | null = null;
   if (isCancelled) {
@@ -149,6 +160,17 @@ export default async function AdminRequestDetailPage({
         </div>
       )}
       {!isCancelled && <PurchaseOrderCard data={purchaseOrder} />}
+      {!isCancelled && (
+        <DispatchFareCard
+          requestId={id}
+          computed={autoFare.total}
+          detail={`${autoFare.vehicleLabel} · 약 ${autoFare.km}km${autoFare.kmEstimated ? "(추정)" : ""} · 퀵 ${autoFare.quick.toLocaleString()} + 추가 ${autoFare.bonus.toLocaleString()}`}
+          override={poAny.fare_override ?? null}
+          locked={assignedDriver ? (poAny.driver_fare ?? null) : null}
+          driverName={assignedDriver?.name ?? null}
+          claimedAt={poAny.claimed_at ?? null}
+        />
+      )}
       <CustomerCopyPanel items={copyItems} />
       <div className="mt-4 max-w-xs">
         <CancelRequestButton

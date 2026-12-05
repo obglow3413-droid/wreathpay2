@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/adminAuth";
+import { sendDriverAppLink } from "@/lib/driverLink";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -31,13 +32,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (action === "approve") {
       // 실제 배차 가능한 기사(drivers)로 등록
-      const { error: insertError } = await supabase.from("drivers").insert({
-        name: application.name,
-        phone: application.phone,
-        vehicle_number: application.vehicle_number,
-        is_active: true,
-      });
+      const { data: created, error: insertError } = await supabase
+        .from("drivers")
+        .insert({
+          name: application.name,
+          phone: application.phone,
+          vehicle_number: application.vehicle_number,
+          is_active: true,
+        })
+        .select("name, phone, access_token")
+        .single();
       if (insertError) throw insertError;
+      // 승인 즉시 기사님께 전용 배차 앱 링크 문자 발송
+      if (created) await sendDriverAppLink(created);
     }
 
     const { error: updateError } = await supabase
