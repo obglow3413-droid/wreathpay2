@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import InstallAppButton from "@/components/admin/InstallAppButton";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "대시보드" },
@@ -27,6 +28,7 @@ export default function AdminSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [received, setReceived] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // 새 접수 알람: 20초마다 확인 → 배지·탭 제목 + 화면 알림창 + 알림음 + (허용 시) 브라우저 알림
   const [alarm, setAlarm] = useState<{ id: string; label: string } | null>(null);
@@ -99,7 +101,28 @@ export default function AdminSidebar() {
   }
 
   return (
-    <aside className="flex h-dvh w-56 shrink-0 flex-col border-r border-border bg-white px-4 py-6">
+    <>
+    {/* 휴대폰: 상단 바 + 메뉴 버튼(사이드바는 서랍처럼 열림) */}
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-white px-4 md:hidden">
+      <Logo size="sm" />
+      <button
+        type="button"
+        onClick={() => setMenuOpen(true)}
+        aria-label="메뉴 열기"
+        className="relative flex h-10 items-center gap-1.5 rounded-lg border border-border px-3 text-[13.5px] font-semibold"
+      >
+        ☰ 메뉴
+        {received > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{received}</span>
+        )}
+      </button>
+    </header>
+    {menuOpen && <div className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setMenuOpen(false)} />}
+    <aside
+      className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-white px-4 py-6 transition-transform md:sticky md:top-0 md:w-56 md:translate-x-0 ${
+        menuOpen ? "translate-x-0" : "-translate-x-full"
+      }`}
+    >
       <div className="px-2">
         <Logo size="sm" />
       </div>
@@ -112,6 +135,7 @@ export default function AdminSidebar() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => setMenuOpen(false)}
               className={`block rounded-lg px-3 py-2.5 text-[14px] font-medium ${
                 active ? "bg-brand-tint text-brand-dark" : "text-muted hover:bg-surface"
               }`}
@@ -124,6 +148,8 @@ export default function AdminSidebar() {
           );
         })}
       </nav>
+
+      <InstallAppButton className="mb-2" />
 
       {notifyState === "default" && (
         <button
@@ -164,5 +190,6 @@ export default function AdminSidebar() {
         로그아웃
       </button>
     </aside>
+    </>
   );
 }

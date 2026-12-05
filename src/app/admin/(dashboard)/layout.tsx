@@ -5,9 +5,9 @@ export const dynamic = "force-dynamic";
 
 export default function AdminDashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh bg-surface">
+    <div className="flex min-h-dvh flex-col bg-surface md:flex-row">
       <AdminSidebar />
-      <main className="flex-1 overflow-x-hidden px-6 py-8 md:px-10">{children}</main>
+      <main className="flex-1 overflow-x-hidden px-4 py-6 md:px-10 md:py-8">{children}</main>
     </div>
   );
 }

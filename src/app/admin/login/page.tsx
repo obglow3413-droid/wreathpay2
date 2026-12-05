@@ -5,6 +5,7 @@ import Logo from "@/components/layout/Logo";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import InstallAppButton from "@/components/admin/InstallAppButton";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -63,6 +64,7 @@ export default function AdminLoginPage() {
             {loading ? "로그인 중..." : "로그인"}
           </button>
         </form>
+        <InstallAppButton className="mt-5 w-full" />
       </div>
     </div>
   );
