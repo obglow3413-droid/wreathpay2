@@ -81,18 +81,36 @@ export default async function AdminRequestDetailPage({
     new Date(v).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
   const assignedDriver = po?.driver_id ? (drivers ?? []).find((d) => d.id === po.driver_id) : null;
   const eventType = requestRow.event_type as EventType;
+  // 수거일정: 고객 희망일·시간대 + 관리자가 배차에서 정한 확정 시각(입력값 그대로의 벽시계 시각으로 저장됨)
+  const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+  const fmtDate = (ymd: string) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    if (!y || !m || !d) return ymd;
+    return `${m}월 ${d}일(${WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]})`;
+  };
+  const sched = typeof po?.scheduled_pickup_at === "string" ? po.scheduled_pickup_at.slice(0, 16) : "";
+  const schedDate = sched ? sched.slice(0, 10) : "";
+  const schedTime = sched ? sched.slice(11, 16) : "";
+  const wishText = [requestRow.pickup_date ? fmtDate(requestRow.pickup_date) : "", requestRow.pickup_time_slot]
+    .filter(Boolean)
+    .join(" ");
+  const schedule = sched
+    ? { main: `${fmtDate(schedDate)} ${schedTime}`, sub: `수거 확정 · 고객 희망 ${wishText || "-"}`, confirmed: true }
+    : { main: wishText || "일정 미정", sub: "고객 희망 시간대 · 정확한 시각은 배차에서 입력", confirmed: false };
+
   const purchaseOrder: PurchaseOrderData = {
     orderNo: requestRow.request_no,
     issuedAt: kst(new Date()),
     eventLabel: `${EVENT_TYPE_LABEL[eventType] ?? "기타"} 화환`,
     tone: eventType === "funeral" ? "funeral" : "celebration",
+    schedule,
     rows: [
       { label: "접수일시", value: requestRow.created_at ? kst(requestRow.created_at) : "-" },
       { label: "고객명", value: customer?.name || "-" },
       { label: "연락처", value: customer?.phone || "-" },
       { label: "수거장소", value: requestRow.place_name || "-" },
       { label: "주소", value: fullAddress || "-" },
-      { label: "수거희망", value: [requestRow.pickup_date, requestRow.pickup_time_slot].filter(Boolean).join(" ") || "-" },
+      { label: "수거일정", value: schedule.confirmed ? `${schedule.main} (확정)` : `${schedule.main} (희망)` },
       { label: "수량", value: quantityText },
       { label: "리본회수", value: requestRow.ribbon_wanted ? "고객 리본 회수 희망" : "해당 없음" },
       {

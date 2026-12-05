@@ -9,6 +9,8 @@ export type PurchaseOrderData = {
   issuedAt: string;
   eventLabel: string;
   tone: "funeral" | "celebration";
+  /** 수거일정 — 발주서 상단에 크게 표시 */
+  schedule: { main: string; sub: string; confirmed: boolean };
   rows: PurchaseOrderRow[];
   note: string;
 };
@@ -24,6 +26,9 @@ export function purchaseOrderText(d: PurchaseOrderData) {
     `발주번호: ${d.orderNo}`,
     `발행일시: ${d.issuedAt}`,
     `구분: ${d.eventLabel}`,
+    ``,
+    `■ 수거일정: ${d.schedule.main}${d.schedule.confirmed ? " (확정)" : " (희망)"}`,
+    `  ${d.schedule.sub}`,
     ``,
     ...d.rows.map((r) => `${r.label}: ${r.value}`),
   ];
@@ -68,7 +73,8 @@ function drawPurchaseOrder(d: PurchaseOrderData): HTMLCanvasElement {
 
   const LH = 48;
   const ROW_PAD = 26;
-  const headerH = 300;
+  const SCHED_H = 220;
+  const headerH = 300 + SCHED_H;
   const rowsH = rowLines.reduce((s, l) => s + l.length * LH + ROW_PAD * 2, 0);
   const noteH = noteLines.length ? 90 + noteLines.length * LH + 30 : 0;
   const footerH = 130;
@@ -110,6 +116,29 @@ function drawPurchaseOrder(d: PurchaseOrderData): HTMLCanvasElement {
   ctx.fillText(`발주번호 ${d.orderNo}`, PAD, 222);
   const issued = `발행 ${d.issuedAt}`;
   ctx.fillText(issued, W - PAD - ctx.measureText(issued).width, 222);
+
+  // 수거일정 (가장 크게)
+  const sy = 280;
+  ctx.fillStyle = d.schedule.confirmed ? c.accent : c.card;
+  roundRect(ctx, PAD, sy, W - PAD * 2, SCHED_H - 30, 28);
+  ctx.fill();
+  if (!d.schedule.confirmed) {
+    ctx.strokeStyle = c.accent;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+  const onAccent = d.schedule.confirmed;
+  ctx.fillStyle = onAccent ? "rgba(255,255,255,0.85)" : c.accent;
+  ctx.font = `700 30px ${FONT}`;
+  ctx.fillText(d.schedule.confirmed ? "수거일정 · 확정" : "수거일정 · 고객 희망", PAD + 36, sy + 28);
+  ctx.fillStyle = onAccent ? "#FFFFFF" : c.text;
+  ctx.font = `800 64px ${FONT}`;
+  let main = d.schedule.main;
+  while (ctx.measureText(main).width > W - PAD * 2 - 72 && main.length > 4) main = main.slice(0, -1);
+  ctx.fillText(main, PAD + 36, sy + 70);
+  ctx.fillStyle = onAccent ? "rgba(255,255,255,0.85)" : c.muted;
+  ctx.font = `500 26px ${FONT}`;
+  ctx.fillText(d.schedule.sub, PAD + 36, sy + 148);
 
   // 본문 카드
   const cardY = headerH - 20;
