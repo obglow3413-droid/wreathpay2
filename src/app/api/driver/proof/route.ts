@@ -3,6 +3,7 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { isServiceRoleConfigured } from "@/lib/supabase/config";
 import { clientIp, rateLimitedShared } from "@/lib/rateLimit";
 import { RIBBON_PHOTO_BUCKET } from "@/lib/ribbon";
+import { tokenFromRequest } from "@/lib/driverSession";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
   if (!isServiceRoleConfigured()) return NextResponse.json({ error: "준비 중이에요." }, { status: 503 });
   if (await rateLimitedShared(`drvp:${clientIp(req)}`, 60, 600)) return NextResponse.json({ error: "잠시 후 다시 시도해주세요." }, { status: 429 });
   const fd = await req.formData().catch(() => null);
-  const token = String(fd?.get("token") ?? "");
+  const token = tokenFromRequest(req, fd?.get("token")) ?? "";
   const requestId = String(fd?.get("requestId") ?? "");
   const file = fd?.get("file");
   if (!token || !requestId || !(file instanceof File)) return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });

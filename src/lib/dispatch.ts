@@ -1,12 +1,12 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { isSmsConfigured, sendSms } from "@/lib/notify";
 import { EVENT_TYPE_LABEL, QUANTITY_RANGE_LABEL, type EventType, type QuantityRange } from "@/lib/types";
+import { DRIVER_APP_URL } from "@/lib/driverSession";
 
 /**
- * 기사 배차(콜) 시스템 — 대리운전 방식.
- * 새 접수 → 모든 기사에게 문자 → 기사 앱 '콜' 목록에 표시 → 먼저 '배차 잡기'한 기사에게 배정.
- * 기사 운임 = 퀵서비스 기준요금(차종 × 거리) + 꽃페이 추가금(기본 3만원). 잡는 순간 고정.
+ * 기사 배차(콜) 시스템 — 대리운전 방식 + 중앙관제 승인.
+ * 새 접수 → 승인된 기사 전원에게 문자 → 기사 앱 '콜' 목록 → 먼저 '배차 요청'한 기사 1명 → 관제 승인 → 확정.
+ * 기사 운임 = 퀵서비스 기준요금(화환 전용 호루 × 거리) + 꽃페이 추가금(기본 3만원). 배차 요청 순간 고정.
  */
 
 export const SITE = "https://kkotpay.kr";
@@ -14,7 +14,7 @@ export const SITE = "https://kkotpay.kr";
 /** 아직 기사가 안 잡은 접수가 '콜'로 뜨는 상태 */
 export const POOL_STATUSES = ["received", "estimating", "estimated", "customer_approved", "dispatch_pending"];
 /** 기사가 잡은 뒤 진행 중인 상태 */
-export const ACTIVE_STATUSES = ["customer_approved", "dispatch_pending", "dispatched", "collecting"];
+export const ACTIVE_STATUSES = ["received", "estimating", "estimated", "customer_approved", "dispatch_pending", "dispatched", "collecting"];
 
 // 운임 계산은 브라우저(관리자 설정 미리보기)에서도 쓰므로 lib/fare.ts 로 분리
 export * from "@/lib/fare";
@@ -43,25 +43,6 @@ export function qtyLabel(q: string) {
   return QUANTITY_RANGE_LABEL[q as QuantityRange] ?? q;
 }
 
-// ---------------------------------------------------------------- 기사 인증
-
-export async function driverByToken(svc: SupabaseClient, token: string | null | undefined) {
-  if (!token || token.length < 16) return null;
-  const { data } = await svc.from("drivers").select("id, name, phone, is_active").eq("access_token", token).maybeSingle();
-  return data?.is_active ? (data as { id: string; name: string; phone: string; is_active: boolean }) : null;
-}
-
-/** 새 컬럼(마이그레이션 전)이 없으면 그 필드만 빼고 다시 저장한다. */
-export async function withColumnFallback<T>(
-  run: (payload: Record<string, unknown>) => PromiseLike<{ data: T; error: { message?: string } | null }>,
-  full: Record<string, unknown>,
-  basic: Record<string, unknown>
-): Promise<{ data: T; error: { message?: string } | null }> {
-  const res = await run(full);
-  if (res.error && /column|schema cache/i.test(res.error.message ?? "")) return run(basic);
-  return res;
-}
-
 // ---------------------------------------------------------------- 기사 문자
 
 /**
@@ -81,19 +62,16 @@ export async function notifyDriversNewCall(requestId: string, opts: { excludeDri
     const po = Array.isArray(r.pickup_orders) ? r.pickup_orders[0] : r.pickup_orders;
     const fare = computeFare(
       await getFareConfig(svc),
-      { quantity: r.quantity_range, address: r.address, lat: r.address_lat, lng: r.address_lng },
+      { address: r.address, lat: r.address_lat, lng: r.address_lng },
       (po as { fare_override?: number | null } | null)?.fare_override
     );
 
-    let drivers: { id: string; phone: string; access_token: string }[] = [];
-    const withOpt = await svc.from("drivers").select("id, phone, access_token, sms_opt_in").eq("is_active", true);
-    if (withOpt.error) {
-      const plain = await svc.from("drivers").select("id, phone, access_token").eq("is_active", true);
-      drivers = (plain.data ?? []) as typeof drivers;
-    } else {
-      drivers = ((withOpt.data ?? []) as (typeof drivers[number] & { sms_opt_in: boolean | null })[]).filter((d) => d.sms_opt_in !== false);
-    }
-    drivers = drivers.filter((d) => d.id !== opts.excludeDriverId && d.phone && d.access_token);
+    const { data: list } = await svc
+      .from("drivers")
+      .select("id, phone, sms_opt_in")
+      .eq("is_active", true)
+      .eq("status", "approved");
+    const drivers = (list ?? []).filter((d) => d.sms_opt_in !== false && d.id !== opts.excludeDriverId && d.phone);
 
     const md = r.pickup_date ? r.pickup_date.slice(5).replace("-", "/") : "";
     let sent = 0;
@@ -103,7 +81,7 @@ export async function notifyDriversNewCall(requestId: string, opts: { excludeDri
           `[꽃페이 배차] ${opts.again ? "콜 다시 열림" : "새 콜"} · 운임 ${won(fare.total)}\n` +
           `${regionOf(r.address)} · ${r.place_name}\n` +
           `${eventLabel(r.event_type)} ${qtyLabel(r.quantity_range)} · ${md} ${r.pickup_time_slot}\n` +
-          `배차 잡기 ▶ ${SITE}/driver/${d.access_token}`;
+          `꽃페이 기사앱 ▶ ${DRIVER_APP_URL}`;
         if (await sendSms(d.phone, text).catch(() => false)) sent++;
       })
     );
@@ -111,6 +89,15 @@ export async function notifyDriversNewCall(requestId: string, opts: { excludeDri
   } catch (e) {
     console.error("[notifyDriversNewCall]", e);
     return 0;
+  }
+}
+
+/** 기사에게 개별 문자(배차 승인·취소·지급 등). 실패해도 예외 없음. */
+export async function smsDriver(phone: string | null | undefined, text: string): Promise<void> {
+  try {
+    if (phone && isSmsConfigured()) await sendSms(phone, `[꽃페이 기사] ${text}\n${DRIVER_APP_URL}`);
+  } catch (e) {
+    console.error("[smsDriver]", e);
   }
 }
 

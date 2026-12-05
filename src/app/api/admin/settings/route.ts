@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { auditLog, isAdminUser } from "@/lib/adminAuth";
-import { DEFAULT_FARE, type FareConfig } from "@/lib/dispatch";
+import { DEFAULT_FARE, type FareConfig } from "@/lib/fare";
 import { geocode } from "@/lib/geocode";
 
 export async function PATCH(request: Request) {
@@ -75,24 +75,13 @@ export async function PATCH(request: Request) {
         lat = g?.lat ?? null;
         lng = g?.lng ?? null;
       }
-      const veh = (k: "damas" | "labo" | "ton1") => ({
-        label: DEFAULT_FARE.vehicles[k].label,
-        base: n(f.vehicles?.[k]?.base, DEFAULT_FARE.vehicles[k].base),
-        perKm: n(f.vehicles?.[k]?.perKm, DEFAULT_FARE.vehicles[k].perKm, 20000),
-      });
-      const allowed = ["damas", "labo", "ton1"];
-      const vbq = { ...DEFAULT_FARE.vehicleByQty };
-      for (const q of Object.keys(vbq) as (keyof typeof vbq)[]) {
-        const v = f.vehicleByQty?.[q];
-        if (v && allowed.includes(v)) vbq[q] = v;
-      }
       const value: FareConfig = {
         ...DEFAULT_FARE,
         bonus: n(f.bonus, DEFAULT_FARE.bonus),
+        withholdingRate: Math.min(20, Math.max(0, Number(f.withholdingRate) || 0)),
         depot: { label: String(f.depot?.label ?? "").slice(0, 50), address, lat, lng },
         fallbackKm: { seoul: n(f.fallbackKm?.seoul, 15, 200), metro: n(f.fallbackKm?.metro, 25, 200) },
-        vehicles: { damas: veh("damas"), labo: veh("labo"), ton1: veh("ton1") },
-        vehicleByQty: vbq,
+        horu: { base: n(f.horu?.base, DEFAULT_FARE.horu.base), perKm: n(f.horu?.perKm, DEFAULT_FARE.horu.perKm, 20000) },
       };
       const { error } = await supabase
         .from("system_settings")

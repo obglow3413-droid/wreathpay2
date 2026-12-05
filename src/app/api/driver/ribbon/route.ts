@@ -4,6 +4,7 @@ import { isServiceRoleConfigured } from "@/lib/supabase/config";
 import { filesToAiImages } from "@/lib/aiEstimate";
 import { extractRibbons, type RibbonItem } from "@/lib/ribbonExtract";
 import { RIBBON_PHOTO_BUCKET } from "@/lib/ribbon";
+import { tokenFromRequest } from "@/lib/driverSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const maxDuration = 60;
 /** 기사 전용: 수거한 리본 개수 + 리본 사진 업로드(고객에게 돌려줄 자료). 본인에게 배정된 건만. */
 export async function POST(req: Request) {
   const form = await req.formData();
-  const token = String(form.get("token") ?? "");
+  const token = tokenFromRequest(req, form.get("token")) ?? "";
   const requestId = String(form.get("requestId") ?? "");
   const countRaw = Math.round(Number(form.get("count")));
   const files = form.getAll("files").filter((f): f is File => f instanceof File).slice(0, 8);

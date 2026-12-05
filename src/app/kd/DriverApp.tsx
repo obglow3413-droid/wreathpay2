@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { compressImage } from "@/lib/compressImage";
 import InstallAppButton from "@/components/admin/InstallAppButton";
+import AppMark from "./AppMark";
 
 interface Fare {
   total: number;
   quick: number;
   bonus: number;
-  vehicleLabel: string;
   km: number;
   kmEstimated: boolean;
   override: boolean;
@@ -32,6 +32,7 @@ interface Job {
   id: string;
   requestNo: string;
   status: string;
+  approved: boolean;
   region: string;
   place: string;
   event: string;
@@ -47,25 +48,47 @@ interface Job {
   name: string;
   phone: string;
   appointmentAt: string | null;
-  etaAt: string | null;
   fare: Fare;
 }
+interface Bucket {
+  count: number;
+  amount: number;
+}
+interface Settlement {
+  withholdingRate: number;
+  expected: { gross: number; net: number };
+  inProgress: Bucket;
+  pending: Bucket;
+  approved: Bucket;
+  paidThisMonth: Bucket;
+  history: { place: string; region: string; amount: number; state: string; date: string | null; qty: number | null }[];
+}
+interface Me {
+  name: string;
+  phone: string;
+  vehicleNumber: string | null;
+  status: string;
+  bank: string | null;
+  holder: string | null;
+  hasAccount: boolean;
+}
 interface Feed {
-  driver: { name: string };
+  me: Me;
   calls: Call[];
   mine: Job[];
-  stats: { monthCount: number; monthFare: number; todayCount: number };
+  settlement: Settlement | null;
 }
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const POLL_MS = 15_000;
+const BANKS = ["국민은행", "신한은행", "우리은행", "하나은행", "농협은행", "기업은행", "SC제일은행", "카카오뱅크", "토스뱅크", "케이뱅크", "새마을금고", "우체국", "수협은행", "부산은행", "대구은행", "광주은행", "전북은행", "경남은행", "제주은행", "신협"];
 
 function dayLabel(date: string) {
   const d = new Date(`${date}T00:00:00+09:00`);
-  const today = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
-  today.setHours(0, 0, 0, 0);
-  const diff = Math.round((d.getTime() - today.getTime()) / 86400_000);
-  const md = `${d.getMonth() + 1}/${d.getDate()}(${"일월화수목금토"[d.getDay()]})`;
+  const todayStr = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const diff = Math.round((d.getTime() - new Date(`${todayStr}T00:00:00+09:00`).getTime()) / 86400_000);
+  const k = new Date(d.getTime() + 9 * 3600_000);
+  const md = `${k.getUTCMonth() + 1}/${k.getUTCDate()}(${"일월화수목금토"[k.getUTCDay()]})`;
   return diff === 0 ? `오늘 ${md}` : diff === 1 ? `내일 ${md}` : md;
 }
 /** 확정 시각은 한국시간 벽시계 값 그대로 저장돼 있다(관리자 화면과 같은 규칙) → UTC로 읽으면 그대로 나온다 */
@@ -76,20 +99,23 @@ function kstISODate(offset: number) {
   return new Date(Date.now() + 9 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
 }
 function distKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371;
   const t = (x: number) => (x * Math.PI) / 180;
   const h = Math.sin(t(b.lat - a.lat) / 2) ** 2 + Math.cos(t(a.lat)) * Math.cos(t(b.lat)) * Math.sin(t(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
+  return 2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3;
 }
-
 const TIMES = Array.from({ length: 31 }, (_, i) => {
   const m = 7 * 60 + i * 30; // 07:00 ~ 22:00
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 });
 
-export default function DriverApp({ token, driverName }: { token: string; driverName: string }) {
+async function post(path: string, body: Record<string, unknown>) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { ok: res.ok, json: await res.json().catch(() => ({})) };
+}
+
+export default function DriverApp({ driverName }: { driverName: string }) {
   const [feed, setFeed] = useState<Feed | null>(null);
-  const [tab, setTab] = useState<"calls" | "mine">("calls");
+  const [tab, setTab] = useState<"calls" | "mine" | "pay">("calls");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Call | null>(null);
@@ -97,6 +123,7 @@ export default function DriverApp({ token, driverName }: { token: string; driver
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const seen = useRef<Set<string> | null>(null);
+  const approvedSeen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
 
   const showToast = useCallback((t: string) => {
@@ -124,14 +151,13 @@ export default function DriverApp({ token, driverName }: { token: string; driver
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/driver/feed?token=${encodeURIComponent(token)}`, { cache: "no-store" });
+      const res = await fetch("/api/driver/feed", { cache: "no-store" });
       const json = await res.json();
-      if (!res.ok) {
-        setLoadError(json.error ?? "불러오지 못했어요.");
-        return;
-      }
+      if (res.status === 401) return window.location.reload();
+      if (!res.ok) return setLoadError(json.error ?? "불러오지 못했어요.");
       setLoadError(null);
       const data = json as Feed;
+      // 새 콜 알림
       const ids = new Set(data.calls.map((c) => c.id));
       if (seen.current) {
         const added = data.calls.filter((c) => !seen.current!.has(c.id)).map((c) => c.id);
@@ -142,11 +168,18 @@ export default function DriverApp({ token, driverName }: { token: string; driver
         }
       }
       seen.current = ids;
+      // 관제 승인 알림
+      const ok = new Set(data.mine.filter((j) => j.approved).map((j) => j.id));
+      if (approvedSeen.current && [...ok].some((id) => !approvedSeen.current!.has(id))) {
+        ding();
+        showToast("✅ 관제가 배차를 승인했어요! 고객에게 전화해 주세요");
+      }
+      approvedSeen.current = ok;
       setFeed(data);
     } catch {
       setLoadError("인터넷 연결을 확인해 주세요.");
     }
-  }, [token, ding, showToast]);
+  }, [ding, showToast]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -154,7 +187,6 @@ export default function DriverApp({ token, driverName }: { token: string; driver
     const t = window.setInterval(() => document.visibilityState === "visible" && load(), POLL_MS);
     const onVis = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVis);
-    // 알림음은 첫 터치 이후에만 재생 가능(브라우저 정책)
     const unlock = () => {
       if (!audio.current) {
         try {
@@ -176,54 +208,78 @@ export default function DriverApp({ token, driverName }: { token: string; driver
 
   const calls = useMemo(() => {
     const list = (feed?.calls ?? []).map((c) => ({ ...c, away: me && c.lat != null && c.lng != null ? distKm(me, { lat: c.lat, lng: c.lng }) : null }));
-    // 가까운 순(거리 모르면 최신순)
     return list.sort((a, b) => (a.away != null && b.away != null ? a.away - b.away : b.createdAt.localeCompare(a.createdAt)));
   }, [feed, me]);
 
-  async function post(path: string, body: Record<string, unknown>) {
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, ...body }) });
-    const json = await res.json().catch(() => ({}));
-    return { ok: res.ok, json };
-  }
-
-  async function claim(c: Call) {
-    setBusy("claim");
-    const { ok, json } = await post("/api/driver/claim", { requestId: c.id });
+  async function requestCall(c: Call) {
+    setBusy("req");
+    const { ok, json } = await post("/api/driver/request", { requestId: c.id });
     setBusy(null);
     setConfirm(null);
-    if (!ok) {
-      showToast(json.error ?? "배차하지 못했어요.");
-    } else {
-      showToast("✅ 배차 완료! 고객에게 전화해서 시간을 정해주세요");
+    if (!ok) showToast(json.error ?? "배차 요청을 하지 못했어요.");
+    else {
+      showToast("📨 배차 요청 완료 · 관제 승인을 기다려 주세요");
       setTab("mine");
     }
     load();
   }
 
-  const name = feed?.driver.name ?? driverName;
+  async function logout() {
+    await fetch("/api/kd/logout", { method: "POST" });
+    window.location.reload();
+  }
+
+  const name = feed?.me.name ?? driverName;
   const mine = feed?.mine ?? [];
+  const s = feed?.settlement;
+
+  // 가입 승인 대기·정지 화면
+  if (feed && feed.me.status !== "approved") {
+    const suspended = feed.me.status === "suspended";
+    return (
+      <div className="flex min-h-dvh flex-col bg-foreground px-6 pt-14 pb-10 text-white">
+        <AppMark light />
+        <p className="mt-8 text-[44px]">{suspended ? "⏸" : "⏳"}</p>
+        <h1 className="mt-3 text-[24px] font-extrabold">{suspended ? "배차가 잠시 정지됐어요" : `${name} 기사님, 가입 신청 완료!`}</h1>
+        <p className="mt-3 text-[14.5px] leading-relaxed text-white/65">
+          {suspended
+            ? "꽃페이 관제에 연락해 주세요."
+            : "관제에서 호루 차량을 확인하고 있어요. 승인되면 문자로 알려드리고, 그때부터 새 콜을 받을 수 있어요."}
+        </p>
+        <button type="button" onClick={load} className="mt-8 h-12 rounded-xl bg-white/10 text-[15px] font-bold">
+          승인 여부 다시 확인
+        </button>
+        <div className="mt-6">
+          <InstallAppButton appName="꽃페이 기사" />
+        </div>
+        <button type="button" onClick={logout} className="mt-auto text-[13px] text-white/40 underline">
+          로그아웃
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-dvh bg-surface pb-16">
-      {/* 상단 */}
+    <div className="min-h-dvh pb-16">
       <header className="sticky top-0 z-30 bg-foreground text-white">
         <div className="mx-auto max-w-lg px-4 pt-4 pb-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-semibold tracking-[0.18em] text-brass">KKOT PAY 배차</p>
-              <p className="mt-0.5 text-[18px] font-bold">{name} 기사님</p>
+              <AppMark light />
+              <p className="mt-1 text-[18px] font-bold">{name} 기사님</p>
             </div>
-            <div className="text-right">
-              <p className="text-[11px] text-white/60">이번 달 운임</p>
-              <p className="text-[17px] font-bold">{won(feed?.stats.monthFare ?? 0)}</p>
-              <p className="text-[11px] text-white/60">오늘 {feed?.stats.todayCount ?? 0}건 · 이번 달 {feed?.stats.monthCount ?? 0}건</p>
-            </div>
+            <button type="button" onClick={() => setTab("pay")} className="text-right">
+              <p className="text-[11px] text-white/60">예상 정산</p>
+              <p className="text-[18px] font-extrabold text-brass">{won(s?.expected.net ?? 0)}</p>
+              <p className="text-[11px] text-white/60">이번 달 입금 {won(s?.paidThisMonth.amount ?? 0)}</p>
+            </button>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1">
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1">
             {(
               [
                 ["calls", `콜 ${calls.length}`],
                 ["mine", `내 배차 ${mine.length}`],
+                ["pay", "정산"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -258,29 +314,26 @@ export default function DriverApp({ token, driverName }: { token: string; driver
                     <div className="flex flex-wrap items-center gap-1.5">
                       {fresh.has(c.id) && <span className="rounded bg-brass px-1.5 py-0.5 text-[11px] font-bold text-white">NEW</span>}
                       {c.fast && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-600">빠른 배정</span>}
-                      <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${c.eventType === "funeral" ? "bg-foreground text-white" : "bg-brand-tint text-brand-dark"}`}>
-                        {c.event}
-                      </span>
+                      <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${c.eventType === "funeral" ? "bg-foreground text-white" : "bg-brand-tint text-brand-dark"}`}>{c.event}</span>
                     </div>
-                    <p className="mt-2 text-[13px] font-semibold text-muted">{c.region}{c.away != null ? ` · 내 위치에서 약 ${c.away.toFixed(1)}km` : ""}</p>
+                    <p className="mt-2 text-[13px] font-semibold text-muted">
+                      {c.region}
+                      {c.away != null ? ` · 내 위치에서 약 ${c.away.toFixed(1)}km` : ""}
+                    </p>
                     <p className="mt-0.5 truncate text-[17px] font-bold">{c.place}</p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-[22px] font-extrabold leading-none text-brass">{won(c.fare.total)}</p>
-                    <p className="mt-1 text-[11px] text-muted">{c.fare.override ? "특별 운임" : `퀵 ${won(c.fare.quick)} + 3만`}</p>
+                    <p className="mt-1 text-[11px] text-muted">{c.fare.override ? "특별 운임" : `퀵 ${won(c.fare.quick)} + ${Math.round(c.fare.bonus / 10000)}만`}</p>
                   </div>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                   <Info label="수량" value={c.qty} />
-                  <Info label="차량" value={c.fare.vehicleLabel} />
+                  <Info label="거리(집하장)" value={`약 ${c.fare.km}km`} />
                   <Info label="희망일" value={`${dayLabel(c.date).replace(/\(.\)/, "")} ${c.slot}`} />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setConfirm(c)}
-                  className="mt-3 h-14 w-full rounded-xl bg-brass text-[17px] font-extrabold text-white active:scale-[0.99]"
-                >
-                  배차 잡기
+                <button type="button" onClick={() => setConfirm(c)} className="mt-3 h-14 w-full rounded-xl bg-brass text-[17px] font-extrabold text-white active:scale-[0.99]">
+                  배차 요청
                 </button>
               </article>
             ))}
@@ -291,31 +344,32 @@ export default function DriverApp({ token, driverName }: { token: string; driver
           <div className="space-y-4">
             {mine.length === 0 && (
               <div className="rounded-2xl bg-white px-5 py-14 text-center">
-                <p className="text-[15px] font-bold">잡은 배차가 없어요</p>
-                <button type="button" onClick={() => setTab("calls")} className="mt-3 rounded-lg bg-brand px-4 py-2 text-[14px] font-semibold text-white">
+                <p className="text-[15px] font-bold">진행 중인 배차가 없어요</p>
+                <button type="button" onClick={() => setTab("calls")} className="mt-3 rounded-lg bg-brass px-4 py-2 text-[14px] font-semibold text-white">
                   콜 보러 가기
                 </button>
               </div>
             )}
             {mine.map((j) => (
-              <JobCard key={j.id} job={j} token={token} busy={busy} setBusy={setBusy} onDone={load} toast={showToast} />
+              <JobCard key={j.id} job={j} busy={busy} setBusy={setBusy} onDone={load} toast={showToast} />
             ))}
           </div>
         )}
 
+        {feed && tab === "pay" && s && <PayTab s={s} me={feed.me} onSaved={load} toast={showToast} onLogout={logout} />}
+
         <div className="mt-8 flex justify-center">
-          <InstallAppButton appName="꽃페이 배차" />
+          <InstallAppButton appName="꽃페이 기사" />
         </div>
       </main>
 
-      {/* 배차 잡기 확인 */}
       {confirm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50" onClick={() => busy === null && setConfirm(null)}>
           <div className="w-full max-w-lg rounded-t-3xl bg-white p-6 pb-8" onClick={(e) => e.stopPropagation()}>
             <p className="text-[13px] font-semibold text-muted">{confirm.region}</p>
             <p className="text-[19px] font-bold">{confirm.place}</p>
             <p className="mt-1 text-[14px]">
-              {confirm.event} · {confirm.qty} · {confirm.fare.vehicleLabel} · {dayLabel(confirm.date)} {confirm.slot}
+              {confirm.event} · {confirm.qty} · {dayLabel(confirm.date)} {confirm.slot}
             </p>
             <div className="mt-4 rounded-xl bg-surface px-4 py-3">
               <div className="flex items-center justify-between">
@@ -324,17 +378,17 @@ export default function DriverApp({ token, driverName }: { token: string; driver
               </div>
               {!confirm.fare.override && (
                 <p className="mt-1 text-[12px] text-muted">
-                  퀵 기준 {won(confirm.fare.quick)}({confirm.fare.vehicleLabel} · 약 {confirm.fare.km}km{confirm.fare.kmEstimated ? " 추정" : ""}) + 꽃페이 추가 {won(confirm.fare.bonus)}
+                  호루 퀵 기준 {won(confirm.fare.quick)}(약 {confirm.fare.km}km{confirm.fare.kmEstimated ? " 추정" : ""}) + 꽃페이 추가 {won(confirm.fare.bonus)}
                 </p>
               )}
             </div>
-            <p className="mt-3 text-[12.5px] text-muted">잡으면 고객 연락처가 열려요. 바로 전화해서 방문 시간을 정해주세요.</p>
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">요청하면 관제가 확인 후 승인해요. 승인되면 알림이 오고 고객 연락처가 열려요.</p>
             <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2">
               <button type="button" onClick={() => setConfirm(null)} disabled={busy !== null} className="h-14 rounded-xl border border-border text-[15px] font-semibold">
                 닫기
               </button>
-              <button type="button" onClick={() => claim(confirm)} disabled={busy !== null} className="h-14 rounded-xl bg-brass text-[17px] font-extrabold text-white disabled:opacity-60">
-                {busy === "claim" ? "잡는 중…" : `${won(confirm.fare.total)}에 잡기`}
+              <button type="button" onClick={() => requestCall(confirm)} disabled={busy !== null} className="h-14 rounded-xl bg-brass text-[17px] font-extrabold text-white disabled:opacity-60">
+                {busy === "req" ? "요청 중…" : `${won(confirm.fare.total)} 배차 요청`}
               </button>
             </div>
           </div>
@@ -343,7 +397,7 @@ export default function DriverApp({ token, driverName }: { token: string; driver
 
       {toast && (
         <div className="fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
-          <p className="rounded-full bg-foreground px-5 py-3 text-[14px] font-semibold text-white shadow-lg">{toast}</p>
+          <p className="rounded-full bg-foreground px-5 py-3 text-center text-[14px] font-semibold text-white shadow-lg">{toast}</p>
         </div>
       )}
     </div>
@@ -359,23 +413,128 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-function JobCard({
-  job: j,
-  token,
-  busy,
-  setBusy,
-  onDone,
-  toast,
-}: {
-  job: Job;
-  token: string;
-  busy: string | null;
-  setBusy: (v: string | null) => void;
-  onDone: () => void;
-  toast: (t: string) => void;
-}) {
-  const [editAppt, setEditAppt] = useState(!j.appointmentAt);
+const STATE_LABEL: Record<string, string> = { pending: "완료 확인 중", approved: "지급 예정", paid: "입금 완료" };
+
+function PayTab({ s, me, onSaved, toast, onLogout }: { s: Settlement; me: Me; onSaved: () => void; toast: (t: string) => void; onLogout: () => void }) {
+  const [editAcc, setEditAcc] = useState(!me.hasAccount);
+  const [bank, setBank] = useState(me.bank ?? "");
+  const [holder, setHolder] = useState(me.holder ?? me.name);
+  const [account, setAccount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rate = s.withholdingRate;
+
+  async function saveAccount() {
+    setBusy(true);
+    const { ok, json } = await post("/api/kd/account", { bank, holder, account });
+    setBusy(false);
+    if (!ok) return toast(json.error ?? "저장하지 못했어요.");
+    toast("계좌를 저장했어요");
+    setEditAcc(false);
+    setAccount("");
+    onSaved();
+  }
+
+  const row = (label: string, b: Bucket, hint: string) => (
+    <div className="flex items-center justify-between py-3">
+      <div>
+        <p className="text-[14.5px] font-semibold">
+          {label} <span className="text-[12.5px] font-normal text-muted">{b.count}건</span>
+        </p>
+        <p className="text-[11.5px] text-muted">{hint}</p>
+      </div>
+      <p className="text-[16px] font-bold tabular-nums">{won(b.amount)}</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl bg-foreground p-5 text-white">
+        <p className="text-[13px] text-white/60">예상 정산 금액{rate ? ` (원천징수 ${rate}% 차감)` : ""}</p>
+        <p className="mt-1 text-[32px] font-extrabold text-brass">{won(s.expected.net)}</p>
+        {rate > 0 && <p className="text-[12px] text-white/50">세전 {won(s.expected.gross)}</p>}
+        <p className="mt-2 text-[12px] leading-relaxed text-white/55">진행 중 + 완료 확인 중 + 지급 예정 운임을 합친 금액이에요. 관제가 수거 완료를 확인하면 지급 예정으로 넘어가요.</p>
+      </section>
+
+      <section className="divide-y divide-border rounded-2xl bg-white px-4 ring-1 ring-border">
+        {row("진행 중", s.inProgress, "배차 승인 · 수거 전")}
+        {row("완료 확인 중", s.pending, "수거 완료 · 관제 확인 대기")}
+        {row("지급 예정", s.approved, "관제 확인 완료 · 입금 대기")}
+        {row("이번 달 입금 완료", s.paidThisMonth, "입금 처리된 운임")}
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 ring-1 ring-border">
+        <p className="text-[14.5px] font-bold">최근 운임 내역</p>
+        {s.history.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-muted">아직 완료한 건이 없어요.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border">
+            {s.history.map((h, i) => (
+              <li key={i} className="flex items-center justify-between py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold">{h.place}</p>
+                  <p className="text-[11.5px] text-muted">
+                    {h.region}
+                    {h.qty != null ? ` · ${h.qty}개` : ""}
+                    {h.date ? ` · ${new Date(h.date).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" })}` : ""}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-[14.5px] font-bold tabular-nums">{won(h.amount)}</p>
+                  <p className={`text-[11.5px] font-semibold ${h.state === "paid" ? "text-emerald-600" : h.state === "approved" ? "text-brass" : "text-muted"}`}>{STATE_LABEL[h.state] ?? h.state}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 ring-1 ring-border">
+        <div className="flex items-center justify-between">
+          <p className="text-[14.5px] font-bold">💰 운임 받을 계좌</p>
+          {!editAcc && (
+            <button type="button" onClick={() => setEditAcc(true)} className="text-[12.5px] font-semibold text-muted underline">
+              변경
+            </button>
+          )}
+        </div>
+        {!editAcc ? (
+          <p className="mt-2 text-[14px]">
+            {me.bank} · {me.holder} <span className="text-muted">(등록됨)</span>
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <select className="h-11 rounded-lg border border-border bg-white px-3 text-[14px]" value={bank} onChange={(e) => setBank(e.target.value)}>
+              <option value="">은행 선택</option>
+              {BANKS.map((b) => (
+                <option key={b}>{b}</option>
+              ))}
+            </select>
+            <input className="h-11 rounded-lg border border-border px-3 text-[14px]" value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="예금주" />
+            <input className="col-span-2 h-11 rounded-lg border border-border px-3 text-[14px]" inputMode="numeric" value={account} onChange={(e) => setAccount(e.target.value.replace(/[^\d-]/g, ""))} placeholder="계좌번호" />
+            <button type="button" onClick={saveAccount} disabled={busy} className="col-span-2 h-11 rounded-lg bg-foreground text-[14px] font-bold text-white disabled:opacity-50">
+              {busy ? "저장 중…" : "계좌 저장"}
+            </button>
+          </div>
+        )}
+        {!me.hasAccount && !editAcc ? null : !me.hasAccount && <p className="mt-2 text-[12px] text-red-600">계좌를 등록해야 운임을 받을 수 있어요.</p>}
+      </section>
+
+      <section className="rounded-2xl bg-white p-4 text-[13.5px] ring-1 ring-border">
+        <p className="font-bold">내 정보</p>
+        <p className="mt-1.5 text-muted">
+          {me.name} · {me.phone} · 호루 {me.vehicleNumber ?? "-"}
+        </p>
+        <button type="button" onClick={onLogout} className="mt-3 text-[13px] font-semibold text-muted underline">
+          로그아웃
+        </button>
+      </section>
+    </div>
+  );
+}
+
+function JobCard({ job: j, busy, setBusy, onDone, toast }: { job: Job; busy: string | null; setBusy: (v: string | null) => void; onDone: () => void; toast: (t: string) => void }) {
   const appt = j.appointmentAt ? new Date(j.appointmentAt).toISOString() : null; // 벽시계 값
+  const [editAppt, setEditAppt] = useState(!j.appointmentAt);
   const [date, setDate] = useState(appt ? appt.slice(0, 10) : j.date >= kstISODate(0) ? j.date : kstISODate(0));
   const [time, setTime] = useState(appt ? appt.slice(11, 16) : "");
   const [eta, setEta] = useState("30");
@@ -385,20 +544,52 @@ function JobCard({
   const [proof, setProof] = useState<File | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const moving = j.status === "collecting";
-  const tel = j.phone.replace(/\D/g, "");
   const dest = encodeURIComponent(j.address);
   const step = !j.appointmentAt ? 1 : moving ? 3 : 2;
 
-  async function post(path: string, body: Record<string, unknown>) {
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, requestId: j.id, ...body }) });
-    return { ok: res.ok, json: await res.json().catch(() => ({})) };
+  const call = (path: string, body: Record<string, unknown> = {}) => post(path, { requestId: j.id, ...body });
+
+  async function release() {
+    if (!window.confirm(j.approved ? "이 배차를 반납할까요? 다른 기사님들께 다시 콜이 갑니다." : "배차 요청을 취소할까요?")) return;
+    setBusy(j.id + "release");
+    const { ok, json } = await call("/api/driver/release");
+    setBusy(null);
+    if (!ok) return setErr(json.error ?? "처리하지 못했어요.");
+    toast(j.approved ? "배차를 반납했어요" : "배차 요청을 취소했어요");
+    onDone();
+  }
+
+  // 관제 승인 대기
+  if (!j.approved) {
+    return (
+      <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-border">
+        <div className="flex items-center justify-between bg-amber-50 px-4 py-2.5">
+          <span className="text-[12.5px] font-bold text-amber-700">⏳ 관제 승인 대기 중</span>
+          <span className="text-[16px] font-extrabold text-brass">{won(j.fare.total)}</span>
+        </div>
+        <div className="p-4">
+          <p className="text-[12.5px] font-semibold text-muted">
+            {j.region} · {j.event} · {j.qty}
+          </p>
+          <p className="mt-0.5 text-[18px] font-bold">{j.place}</p>
+          <p className="mt-1 text-[12.5px] text-muted">
+            고객 희망: {dayLabel(j.date)} {j.slot}
+          </p>
+          <p className="mt-3 rounded-lg bg-surface px-3 py-2.5 text-[13px] leading-relaxed">관제가 확인 중이에요. 승인되면 알림음과 문자가 오고, 고객 연락처·상세 주소가 열려요.</p>
+          {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-600">{err}</p>}
+          <button type="button" onClick={release} disabled={busy !== null} className="mt-3 w-full text-center text-[12.5px] text-muted underline">
+            배차 요청 취소
+          </button>
+        </div>
+      </article>
+    );
   }
 
   async function saveAppt() {
     if (!time) return setErr("방문 시간을 골라주세요.");
     setBusy(j.id + "appt");
     setErr(null);
-    const { ok, json } = await post("/api/driver/appointment", { date, time });
+    const { ok, json } = await call("/api/driver/appointment", { date, time });
     setBusy(null);
     if (!ok) return setErr(json.error ?? "저장하지 못했어요.");
     setEditAppt(false);
@@ -409,20 +600,10 @@ function JobCard({
   async function start() {
     setBusy(j.id + "start");
     setErr(null);
-    const { ok, json } = await post("/api/driver/action", { action: "start", etaMinutes: Number(eta) });
+    const { ok, json } = await call("/api/driver/action", { action: "start", etaMinutes: Number(eta) });
     setBusy(null);
     if (!ok) return setErr(json.error ?? "처리하지 못했어요.");
     toast("🚚 출발! 고객에게 이동 중 알림이 갔어요");
-    onDone();
-  }
-
-  async function release() {
-    if (!window.confirm("이 배차를 반납할까요? 다른 기사님들께 다시 콜이 갑니다.")) return;
-    setBusy(j.id + "release");
-    const { ok, json } = await post("/api/driver/release", {});
-    setBusy(null);
-    if (!ok) return setErr(json.error ?? "반납하지 못했어요.");
-    toast("배차를 반납했어요");
     onDone();
   }
 
@@ -437,7 +618,6 @@ function JobCard({
         for (let i = 0; i < ribbonFiles.length; i += 3) chunks.push(ribbonFiles.slice(i, i + 3));
         for (let ci = 0; ci < chunks.length; ci++) {
           const fd = new FormData();
-          fd.append("token", token);
           fd.append("requestId", j.id);
           if (ci === 0 && ribbonCount) fd.append("count", ribbonCount);
           chunks[ci].forEach((f) => fd.append("files", f));
@@ -447,15 +627,14 @@ function JobCard({
       }
       if (proof) {
         const fd = new FormData();
-        fd.append("token", token);
         fd.append("requestId", j.id);
         fd.append("file", proof);
         const pr = await fetch("/api/driver/proof", { method: "POST", body: fd });
         if (!pr.ok) throw new Error((await pr.json().catch(() => ({}))).error ?? "완료 사진을 저장하지 못했어요.");
       }
-      const { ok, json } = await post("/api/driver/action", { action: "complete", actualQuantity: Number(qty) });
+      const { ok, json } = await call("/api/driver/action", { action: "complete", actualQuantity: Number(qty) });
       if (!ok) throw new Error(json.error ?? "처리하지 못했어요.");
-      toast(`🎉 수거 완료 · 운임 ${won(j.fare.total)}`);
+      toast(`🎉 수거 완료 · 운임 ${won(j.fare.total)} (관제 확인 후 지급)`);
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "네트워크 오류가 발생했어요.");
@@ -467,33 +646,35 @@ function JobCard({
   return (
     <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-border">
       <div className="flex items-center justify-between bg-brand-tint px-4 py-2.5">
-        <span className="text-[12.5px] font-bold text-brand-dark">
-          {moving ? "🚚 이동 중" : j.appointmentAt ? `📅 ${apptLabel(j.appointmentAt)} 방문` : "⏳ 시간 약속 필요"}
-        </span>
+        <span className="text-[12.5px] font-bold text-brand-dark">{moving ? "🚚 이동 중" : j.appointmentAt ? `📅 ${apptLabel(j.appointmentAt)} 방문` : "✅ 승인됨 · 시간 약속 필요"}</span>
         <span className="text-[16px] font-extrabold text-brass">{won(j.fare.total)}</span>
       </div>
 
       <div className="p-4">
         <p className="text-[12.5px] font-semibold text-muted">
-          {j.region} · {j.event} · {j.qty} · {j.fare.vehicleLabel}
+          {j.region} · {j.event} · {j.qty}
         </p>
         <p className="mt-0.5 text-[18px] font-bold">{j.place}</p>
         <p className="mt-1 text-[14px] leading-relaxed">
           {j.address}
           {j.detail ? ` · ${j.detail}` : ""}
         </p>
-        <p className="mt-1 text-[12.5px] text-muted">고객 희망: {dayLabel(j.date)} {j.slot}</p>
+        <p className="mt-1 text-[12.5px] text-muted">
+          고객 희망: {dayLabel(j.date)} {j.slot}
+        </p>
         {j.note && <p className="mt-1 text-[12.5px] text-muted">요청: {j.note}</p>}
 
-        {/* 고객 연락·길찾기 */}
-        <a href={`tel:${tel}`} className="mt-3 flex h-14 items-center justify-center gap-2 rounded-xl bg-foreground text-[16px] font-bold text-white">
+        <a href={`tel:${j.phone.replace(/\D/g, "")}`} className="mt-3 flex h-14 items-center justify-center gap-2 rounded-xl bg-foreground text-[16px] font-bold text-white">
           📞 {j.name || "고객"}님께 전화 <span className="font-normal text-white/70">{j.phone}</span>
         </a>
         <div className="mt-2 grid grid-cols-3 gap-2">
           <a href={`https://map.kakao.com/link/search/${dest}`} target="_blank" rel="noopener noreferrer" className="flex h-11 items-center justify-center rounded-lg border border-border text-[13px] font-semibold">
             카카오맵
           </a>
-          <a href={j.lat != null && j.lng != null ? `tmap://route?goalname=${encodeURIComponent(j.place)}&goalx=${j.lng}&goaly=${j.lat}` : `https://map.kakao.com/link/search/${dest}`} className="flex h-11 items-center justify-center rounded-lg border border-border text-[13px] font-semibold">
+          <a
+            href={j.lat != null && j.lng != null ? `tmap://route?goalname=${encodeURIComponent(j.place)}&goalx=${j.lng}&goaly=${j.lat}` : `https://map.kakao.com/link/search/${dest}`}
+            className="flex h-11 items-center justify-center rounded-lg border border-border text-[13px] font-semibold"
+          >
             티맵
           </a>
           <a href={`https://map.naver.com/p/search/${dest}`} target="_blank" rel="noopener noreferrer" className="flex h-11 items-center justify-center rounded-lg border border-border text-[13px] font-semibold">
@@ -501,53 +682,51 @@ function JobCard({
           </a>
         </div>
 
-        {/* 진행 단계 */}
         <ol className="mt-4 flex items-center gap-1 text-[11.5px] font-semibold">
-          {["시간 약속", "출발", "수거 완료"].map((s, i) => (
-            <li key={s} className={`flex-1 rounded-md py-1.5 text-center ${step > i + 1 ? "bg-brand-tint text-brand-dark" : step === i + 1 ? "bg-brand text-white" : "bg-surface text-muted"}`}>
-              {i + 1}. {s}
+          {["시간 약속", "출발", "수거 완료"].map((st, i) => (
+            <li key={st} className={`flex-1 rounded-md py-1.5 text-center ${step > i + 1 ? "bg-brand-tint text-brand-dark" : step === i + 1 ? "bg-foreground text-white" : "bg-surface text-muted"}`}>
+              {i + 1}. {st}
             </li>
           ))}
         </ol>
 
         {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-600">{err}</p>}
 
-        {/* 1. 시간 약속 */}
-        {!moving && (editAppt ? (
-          <div className="mt-3 rounded-xl border-2 border-brass/50 p-3">
-            <p className="text-[13.5px] font-bold">고객과 정한 방문 시간</p>
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
-              {[0, 1, 2].map((o) => {
-                const d = kstISODate(o);
-                return (
-                  <button key={o} type="button" onClick={() => setDate(d)} className={`h-10 rounded-lg text-[13px] font-semibold ${date === d ? "bg-brand text-white" : "bg-surface"}`}>
-                    {dayLabel(d)}
-                  </button>
-                );
-              })}
+        {!moving &&
+          (editAppt ? (
+            <div className="mt-3 rounded-xl border-2 border-brass/50 p-3">
+              <p className="text-[13.5px] font-bold">고객과 정한 방문 시간</p>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {[0, 1, 2].map((o) => {
+                  const d = kstISODate(o);
+                  return (
+                    <button key={o} type="button" onClick={() => setDate(d)} className={`h-10 rounded-lg text-[13px] font-semibold ${date === d ? "bg-foreground text-white" : "bg-surface"}`}>
+                      {dayLabel(d)}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-1.5 flex gap-1.5">
+                <input type="date" value={date} min={kstISODate(0)} onChange={(e) => setDate(e.target.value)} className="h-11 flex-1 rounded-lg border border-border px-2 text-[14px]" />
+                <select value={time} onChange={(e) => setTime(e.target.value)} className="h-11 flex-1 rounded-lg border border-border bg-white px-2 text-[14px]">
+                  <option value="">시간 선택</option>
+                  {TIMES.map((t) => (
+                    <option key={t} value={t}>
+                      {Number(t.slice(0, 2)) < 12 ? "오전" : "오후"} {Number(t.slice(0, 2)) % 12 || 12}:{t.slice(3)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="button" onClick={saveAppt} disabled={busy !== null} className="mt-2 h-12 w-full rounded-xl bg-brass text-[15px] font-bold text-white disabled:opacity-60">
+                {busy === j.id + "appt" ? "저장 중…" : "약속 저장 · 고객에게 문자 발송"}
+              </button>
             </div>
-            <div className="mt-1.5 flex gap-1.5">
-              <input type="date" value={date} min={kstISODate(0)} onChange={(e) => setDate(e.target.value)} className="h-11 flex-1 rounded-lg border border-border px-2 text-[14px]" />
-              <select value={time} onChange={(e) => setTime(e.target.value)} className="h-11 flex-1 rounded-lg border border-border bg-white px-2 text-[14px]">
-                <option value="">시간 선택</option>
-                {TIMES.map((t) => (
-                  <option key={t} value={t}>
-                    {Number(t.slice(0, 2)) < 12 ? "오전" : "오후"} {Number(t.slice(0, 2)) % 12 || 12}:{t.slice(3)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button type="button" onClick={saveAppt} disabled={busy !== null} className="mt-2 h-12 w-full rounded-xl bg-brand text-[15px] font-bold text-white disabled:opacity-60">
-              {busy === j.id + "appt" ? "저장 중…" : "약속 저장 · 고객에게 문자 발송"}
+          ) : (
+            <button type="button" onClick={() => setEditAppt(true)} className="mt-3 text-[12.5px] font-semibold text-muted underline">
+              방문 시간 변경
             </button>
-          </div>
-        ) : (
-          <button type="button" onClick={() => setEditAppt(true)} className="mt-3 text-[12.5px] font-semibold text-muted underline">
-            방문 시간 변경
-          </button>
-        ))}
+          ))}
 
-        {/* 2. 출발 */}
         {j.appointmentAt && !moving && (
           <div className="mt-3 flex gap-2">
             <select value={eta} onChange={(e) => setEta(e.target.value)} className="h-14 shrink-0 rounded-xl border border-border bg-white px-2 text-[14px]" aria-label="도착 예정">
@@ -557,13 +736,12 @@ function JobCard({
               <option value="90">1시간 30분 뒤</option>
               <option value="120">2시간 뒤</option>
             </select>
-            <button type="button" onClick={start} disabled={busy !== null} className="h-14 flex-1 rounded-xl bg-brand text-[16px] font-extrabold text-white disabled:opacity-60">
+            <button type="button" onClick={start} disabled={busy !== null} className="h-14 flex-1 rounded-xl bg-brass text-[16px] font-extrabold text-white disabled:opacity-60">
               {busy === j.id + "start" ? "처리 중…" : "🚚 출발"}
             </button>
           </div>
         )}
 
-        {/* 3. 수거 완료 */}
         {(moving || j.appointmentAt) && (
           <div className="mt-4 space-y-2 border-t border-border pt-4">
             {j.ribbonWanted && (

@@ -26,8 +26,9 @@ export async function POST(req: Request) {
 
   try {
     const svc = await createServiceRoleClient();
-    const job = await ownedJob(svc, body.token, body.requestId);
+    const job = await ownedJob(svc, req, body.requestId, body.token);
     if (!job) return NextResponse.json({ error: "배정된 건이 아니에요." }, { status: 403 });
+    if (!job.approved) return NextResponse.json({ error: "관제 승인 후에 시간 약속을 잡을 수 있어요." }, { status: 409 });
     if (!OK_STATUS.includes(job.request.status)) return NextResponse.json({ error: "이미 완료된 건이에요." }, { status: 409 });
 
     const at = new Date(`${date}T${time}:00+09:00`);

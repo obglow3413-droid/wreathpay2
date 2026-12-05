@@ -3,12 +3,12 @@ import { clientIp, rateLimitedShared } from "@/lib/rateLimit";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { isServiceRoleConfigured } from "@/lib/supabase/config";
 import { notifyAdmin } from "@/lib/notify";
-import { notifyDriversNewCall, regionOf, withColumnFallback } from "@/lib/dispatch";
+import { notifyDriversNewCall, regionOf } from "@/lib/dispatch";
 import { ownedJob } from "@/lib/driverAuth";
 
 export const dynamic = "force-dynamic";
 
-/** 배차 취소(반납): 이동 시작 전에만. 콜 목록으로 되돌리고 다른 기사님들께 다시 알린다. */
+/** 기사 배차 반납: 이동 시작 전에만. 콜 목록으로 되돌리고 다른 기사님들께 다시 알린다(관제에도 알림). */
 export async function POST(req: Request) {
   let body: { token?: string; requestId?: string };
   try {
@@ -21,18 +21,17 @@ export async function POST(req: Request) {
 
   try {
     const svc = await createServiceRoleClient();
-    const job = await ownedJob(svc, body.token, body.requestId);
+    const job = await ownedJob(svc, req, body.requestId, body.token);
     if (!job) return NextResponse.json({ error: "배정된 건이 아니에요." }, { status: 403 });
     if (job.request.status === "collecting") return NextResponse.json({ error: "이동 중에는 반납할 수 없어요. 관리자에게 연락해 주세요." }, { status: 409 });
-    if (!["customer_approved", "dispatch_pending", "dispatched"].includes(job.request.status)) {
+    if (!["received", "estimating", "estimated", "customer_approved", "dispatch_pending", "dispatched"].includes(job.request.status)) {
       return NextResponse.json({ error: "반납할 수 없는 상태예요." }, { status: 409 });
     }
     const now = new Date().toISOString();
-    const { error } = await withColumnFallback(
-      (payload) => svc.from("pickup_orders").update(payload).eq("id", job.pickupId).select("id"),
-      { driver_id: null, scheduled_pickup_at: null, eta_at: null, claimed_at: null, driver_fare: null, fare_detail: null, updated_at: now },
-      { driver_id: null, scheduled_pickup_at: null, updated_at: now }
-    );
+    const { error } = await svc
+      .from("pickup_orders")
+      .update({ driver_id: null, dispatch_state: null, scheduled_pickup_at: null, eta_at: null, claimed_at: null, approved_at: null, driver_fare: null, fare_detail: null, updated_at: now })
+      .eq("id", job.pickupId);
     if (error) throw error;
     await svc.from("estimate_requests").update({ status: "dispatch_pending", notified_status: null, updated_at: now }).eq("id", job.request.id);
 

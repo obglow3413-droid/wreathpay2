@@ -127,7 +127,6 @@ export default async function AdminRequestDetailPage({
 
   const fareCfg = await getFareConfig(storageClient);
   const autoFare = computeFare(fareCfg, {
-    quantity: requestRow.quantity_range,
     address: requestRow.address ?? "",
     lat: requestRow.address_lat,
     lng: requestRow.address_lng,
@@ -164,7 +163,7 @@ export default async function AdminRequestDetailPage({
         <DispatchFareCard
           requestId={id}
           computed={autoFare.total}
-          detail={`${autoFare.vehicleLabel} · 약 ${autoFare.km}km${autoFare.kmEstimated ? "(추정)" : ""} · 퀵 ${autoFare.quick.toLocaleString()} + 추가 ${autoFare.bonus.toLocaleString()}`}
+          detail={`호루 · 약 ${autoFare.km}km${autoFare.kmEstimated ? "(추정)" : ""} · 퀵 ${autoFare.quick.toLocaleString()} + 추가 ${autoFare.bonus.toLocaleString()}`}
           override={poAny.fare_override ?? null}
           locked={assignedDriver ? (poAny.driver_fare ?? null) : null}
           driverName={assignedDriver?.name ?? null}

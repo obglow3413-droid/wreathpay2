@@ -9,8 +9,8 @@ import { usePathname } from "next/navigation";
  */
 export default function ChannelTalk() {
   const pathname = usePathname();
-  // 기사 앱(/driver/링크)에서는 상담 버튼이 배차 버튼을 가리지 않도록 띄우지 않는다
-  const hidden = pathname?.startsWith("/driver/");
+  // 기사 앱(/kd, driver.kkotpay.kr)에서는 상담 버튼이 배차 버튼을 가리지 않도록 띄우지 않는다
+  const hidden = pathname?.startsWith("/driver") || pathname?.startsWith("/kd");
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_CHANNEL_PLUGIN_KEY;
     if (hidden || !key || document.getElementById("channel-talk-sdk")) return;

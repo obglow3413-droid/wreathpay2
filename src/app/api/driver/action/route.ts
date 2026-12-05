@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { clientIp, rateLimitedShared } from "@/lib/rateLimit";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { isServiceRoleConfigured } from "@/lib/supabase/config";
-import { notifyStatusChange } from "@/lib/notify";
+import { notifyAdmin, notifyStatusChange } from "@/lib/notify";
+import { approvedDriver } from "@/lib/driverSession";
 
 export const dynamic = "force-dynamic";
 
 const PRE_COLLECT = ["customer_approved", "dispatch_pending", "dispatched"];
 
-/** 기사 전용: 이동 시작 / 수거 완료. 기사 링크 토큰 + 본인에게 배정된 건만 처리. */
+/** 기사 앱: 이동 시작 / 수거 완료. 로그인한 승인 기사 + 관제 승인된 본인 배차만 처리. */
 export async function POST(req: Request) {
   let body: { token?: string; requestId?: string; action?: string; actualQuantity?: number; etaMinutes?: number };
   try {
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
   }
   const { token, requestId, action } = body;
-  if (!token || !requestId || (action !== "start" && action !== "complete")) {
+  if (!requestId || (action !== "start" && action !== "complete")) {
     return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
   }
   if (!isServiceRoleConfigured()) return NextResponse.json({ error: "준비 중이에요." }, { status: 503 });
@@ -25,22 +26,19 @@ export async function POST(req: Request) {
 
   try {
     const supabase = await createServiceRoleClient();
-    const { data: driver } = await supabase
-      .from("drivers")
-      .select("id, is_active")
-      .eq("access_token", token)
-      .maybeSingle();
-    if (!driver || !driver.is_active) return NextResponse.json({ error: "권한이 없어요." }, { status: 403 });
+    const driver = await approvedDriver(supabase, req, token);
+    if (!driver) return NextResponse.json({ error: "권한이 없어요." }, { status: 403 });
 
     const { data: order } = await supabase
       .from("pickup_orders")
-      .select("id, driver_id, estimate_requests(id, status)")
+      .select("id, driver_id, dispatch_state, driver_fare, estimate_requests(id, status, place_name)")
       .eq("estimate_request_id", requestId)
       .maybeSingle();
     const er = order && (Array.isArray(order.estimate_requests) ? order.estimate_requests[0] : order.estimate_requests);
     if (!order || order.driver_id !== driver.id || !er) {
       return NextResponse.json({ error: "배정된 건이 아니에요." }, { status: 403 });
     }
+    if (order.dispatch_state === "requested") return NextResponse.json({ error: "관제 승인 대기 중이에요." }, { status: 409 });
 
     const status = er.status as string;
     let next: "collecting" | "collected";
@@ -56,9 +54,13 @@ export async function POST(req: Request) {
       if (![...PRE_COLLECT, "collecting"].includes(status)) return NextResponse.json({ error: "지금은 수거 완료 처리를 할 수 없는 상태예요." }, { status: 409 });
       next = "collected";
       const q = Math.round(Number(body.actualQuantity));
-      if (Number.isFinite(q) && q >= 0 && q <= 500) {
-        await supabase.from("pickup_orders").update({ actual_quantity: q, updated_at: new Date().toISOString() }).eq("id", order.id);
-      }
+      const now = new Date().toISOString();
+      // 수거 완료 → 운임은 '관제 확인 대기'. 관제가 확인(승인)하면 지급 예정 → 지급 완료
+      await supabase
+        .from("pickup_orders")
+        .update({ ...(Number.isFinite(q) && q >= 0 && q <= 500 ? { actual_quantity: q } : {}), completed_at: now, fare_state: "pending", updated_at: now })
+        .eq("id", order.id);
+      await notifyAdmin(`[꽃페이 관제] 수거 완료 · ${driver.name} 기사 · ${(er as { place_name?: string }).place_name ?? ""} · ${Number.isFinite(q) ? q : "?"}개 → 완료 확인·운임 승인 필요`);
     }
 
     const { error } = await supabase

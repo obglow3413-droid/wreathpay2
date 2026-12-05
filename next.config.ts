@@ -18,15 +18,35 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // 개인 링크(기사 전용·조회·관리자)는 캐시와 검색 노출, 리퍼러 유출을 막는다.
       {
-        source: "/(driver|admin|status)/:path*",
+        source: "/(driver|admin|status|kd)/:path*",
         headers: [
           { key: "Cache-Control", value: "no-store" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
+      {
+        source: "/kd",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
+  },
+  // 꽃페이 기사 앱(별도 앱): driver.kkotpay.kr 로 들어오면 고객용 사이트 대신 기사 앱(/kd)만 보여준다.
+  async rewrites() {
+    const host = [{ type: "host" as const, value: "driver.kkotpay.kr" }];
+    return {
+      beforeFiles: [
+        { source: "/", has: host, destination: "/kd" },
+        { source: "/signup", has: host, destination: "/kd/signup" },
+        { source: "/:path((?!api/|_next/|kd|admin-icons/|favicon).+)", has: host, destination: "/kd" },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
 };
 

@@ -29,10 +29,10 @@ export default function DispatchFareCard({
   async function send(body: Record<string, unknown>, key: string) {
     setBusy(key);
     setMsg("");
-    const res = await fetch(`/api/admin/requests/${requestId}/fare`, {
+    const res = await fetch("/api/admin/dispatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ requestId, ...body }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(null);
@@ -49,7 +49,7 @@ export default function DispatchFareCard({
       </div>
       <p className="mt-1 text-[12.5px] text-muted">
         {driverName
-          ? `${driverName} 기사님이 잡음${claimedAt ? ` (${new Date(claimedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })})` : ""} · 잡은 시점 금액으로 고정`
+          ? `${driverName} 기사님 배차${claimedAt ? ` (${new Date(claimedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })})` : ""} · 잡은 시점 금액으로 고정`
           : `콜 대기 중 · ${override ? "직접 지정한 운임" : `자동 계산: ${detail}`}`}
       </p>
       {!driverName && (
@@ -61,15 +61,16 @@ export default function DispatchFareCard({
             placeholder={`비우면 자동 (${computed.toLocaleString()}원)`}
             className="h-10 w-56 rounded-lg border border-border px-3 text-[13.5px] tabular-nums"
           />
-          <button type="button" disabled={busy !== null} onClick={() => send({ override: value ? Number(value) : null }, "save")} className="h-10 rounded-lg border border-border px-3 text-[13px] font-semibold disabled:opacity-50">
+          <button type="button" disabled={busy !== null} onClick={() => send({ action: "set_fare", amount: value ? Number(value) : null }, "save")} className="h-10 rounded-lg border border-border px-3 text-[13px] font-semibold disabled:opacity-50">
             {busy === "save" ? "저장 중…" : "운임 저장"}
           </button>
-          <button type="button" disabled={busy !== null} onClick={() => send({ renotify: true }, "notify")} className="h-10 rounded-lg bg-brand px-3 text-[13px] font-semibold text-white disabled:opacity-50">
+          <button type="button" disabled={busy !== null} onClick={() => send({ action: "renotify" }, "notify")} className="h-10 rounded-lg bg-brand px-3 text-[13px] font-semibold text-white disabled:opacity-50">
             {busy === "notify" ? "보내는 중…" : "기사 전원에게 콜 다시 알림"}
           </button>
         </div>
       )}
       {msg && <p className="mt-2 text-[12.5px] text-muted">{msg}</p>}
+      <a href="/admin/dispatch" className="mt-2 inline-block text-[12.5px] font-semibold underline">배차 관제에서 승인·취소·재배정 →</a>
     </section>
   );
 }
