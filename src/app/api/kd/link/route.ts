@@ -3,6 +3,7 @@ import { clientIp, rateLimitedShared } from "@/lib/rateLimit";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { isServiceRoleConfigured } from "@/lib/supabase/config";
 import { sendDriverLink } from "@/lib/dispatch";
+import { isSmsConfigured } from "@/lib/notify";
 import { digits, findDriverByPhone } from "@/lib/driverSession";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export async function POST(req: Request) {
   const phone = digits(body.phone ?? "");
   if (!/^01\d{8,9}$/.test(phone)) return NextResponse.json({ error: "휴대폰 번호를 확인해 주세요." }, { status: 400 });
   if (!isServiceRoleConfigured()) return NextResponse.json({ error: "준비 중이에요." }, { status: 503 });
+  if (!isSmsConfigured()) return NextResponse.json({ error: "지금은 문자 발송 준비 중이에요. 꽃페이 관제에 접속 링크를 요청해 주세요(카톡으로 보내드려요)." }, { status: 503 });
   if ((await rateLimitedShared(`kdlink:${clientIp(req)}`, 5, 600)) || (await rateLimitedShared(`kdlink:p:${phone}`, 3, 600))) {
     return NextResponse.json({ error: "잠시 후 다시 시도해 주세요." }, { status: 429 });
   }

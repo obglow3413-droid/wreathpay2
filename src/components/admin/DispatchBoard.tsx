@@ -53,7 +53,7 @@ type Board = {
   payable: Item[];
   payByDriver: { driver: Item["driver"]; count: number; gross: number; net: number; ids: string[] }[];
   drivers: Driver[];
-  summary: { requested: number; open: number; active: number; completion: number; payableAmount: number; paidMonthAmount: number; pendingDrivers: number; withholdingRate: number };
+  summary: { requested: number; open: number; active: number; completion: number; payableAmount: number; paidMonthAmount: number; pendingDrivers: number; withholdingRate: number; smsConfigured: boolean };
 };
 
 const won = (n: number) => `${(n ?? 0).toLocaleString("ko-KR")}원`;
@@ -74,6 +74,7 @@ export default function DispatchBoard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [newLink, setNewLink] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/dispatch", { cache: "no-store" });
@@ -132,6 +133,25 @@ export default function DispatchBoard() {
       </div>
 
       {err && <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-[13px] text-red-600">{err}</p>}
+      {b && !b.summary.smsConfigured && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
+          <b>문자 발송이 아직 설정되지 않았어요.</b> 기사 접속 링크·새 콜 알림·고객 알림 문자가 나가지 않아요. 그동안은 기사 관리에서 <b>링크 복사</b> → 카톡으로 보내주세요. (솔라피 API 키·발신번호를 설정하면 자동 발송돼요)
+        </div>
+      )}
+      {newLink && (
+        <div className="mt-4 rounded-lg border border-brass/40 bg-white px-4 py-3 text-[13px]">
+          <p className="font-semibold">기사 접속 링크 — 카톡·문자로 기사님께 보내주세요</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <code className="rounded bg-surface px-2 py-1 text-[12.5px]">{newLink}</code>
+            <button type="button" onClick={() => navigator.clipboard?.writeText(newLink)} className="h-8 rounded-lg bg-brand px-3 text-[12.5px] font-semibold text-white">
+              복사
+            </button>
+            <button type="button" onClick={() => setNewLink(null)} className="text-[12px] text-muted underline">
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
       {msg && <p className="mt-4 rounded-lg bg-surface px-4 py-2.5 text-[13px]">{msg}</p>}
 
       <div className="mt-4 grid grid-cols-3 gap-2 md:grid-cols-6">
@@ -314,7 +334,16 @@ export default function DispatchBoard() {
           ))}
 
         {/* 기사 */}
-        {tab === "drivers" && <DriverRegister onCreate={(driver) => act("driver_create", { driver })} busy={busy !== null} />}
+        {tab === "drivers" && (
+          <DriverRegister
+            busy={busy !== null}
+            onCreate={async (driver) => {
+              const r = (await act("driver_create", { driver })) as { link?: string } | null;
+              if (r?.link) setNewLink(r.link);
+              return r;
+            }}
+          />
+        )}
         {tab === "drivers" &&
           (b?.drivers.length ? (
             [...b.drivers]
@@ -370,7 +399,14 @@ export default function DispatchBoard() {
                             <button type="button" disabled={busy !== null} onClick={() => act("send_link", { driverId: d.id })} className={`${btn} border border-border`}>
                               접속 링크 문자
                             </button>
-                            <button type="button" onClick={() => navigator.clipboard?.writeText(d.link!)} className={`${btn} border border-border`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(d.link!);
+                                setMsg(`${d.name} 기사 접속 링크를 복사했어요. 카톡으로 보내주세요.`);
+                              }}
+                              className={`${btn} border border-border`}
+                            >
                               링크 복사
                             </button>
                             <button type="button" disabled={busy !== null} onClick={() => act("rotate_link", { driverId: d.id }, "새 링크를 발급할까요? 이전 링크와 기존 접속은 모두 끊기고, 새 링크가 문자로 가요.")} className={`${btn} border border-border`}>

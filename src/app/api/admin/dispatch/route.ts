@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { auditLog, isAdminUser } from "@/lib/adminAuth";
-import { notifyStatusChange } from "@/lib/notify";
+import { isSmsConfigured, notifyStatusChange } from "@/lib/notify";
 import { decryptAccount } from "@/lib/payoutAccount";
 import { RIBBON_PHOTO_BUCKET } from "@/lib/ribbon";
 import {
@@ -189,6 +189,7 @@ export async function GET() {
       paidMonthAmount: paidMonth.reduce((s, x) => s + x.fare, 0),
       pendingDrivers: driverList.filter((d) => d.status === "pending").length,
       withholdingRate: cfg.withholdingRate,
+      smsConfigured: isSmsConfigured(),
     },
   });
 }
