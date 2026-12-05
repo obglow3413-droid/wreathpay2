@@ -6,8 +6,9 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import RequestDetailForm from "@/components/admin/RequestDetailForm";
 import CancelRequestButton from "@/components/admin/CancelRequestButton";
 import CustomerCopyPanel from "@/components/admin/CustomerCopyPanel";
+import PurchaseOrderCard, { type PurchaseOrderData } from "@/components/admin/PurchaseOrderCard";
 import { CANCEL_ACTION, type CancelInfo } from "@/lib/requestCancel";
-import { QUANTITY_RANGE_LABEL, type QuantityRange } from "@/lib/types";
+import { EVENT_TYPE_LABEL, QUANTITY_RANGE_LABEL, type EventType, type QuantityRange } from "@/lib/types";
 
 export default async function AdminRequestDetailPage({
   params,
@@ -76,6 +77,34 @@ export default async function AdminRequestDetailPage({
     { label: "요청일", value: [requestRow.pickup_date, requestRow.pickup_time_slot].filter(Boolean).join(" ") || "-" },
   ];
 
+  const kst = (v: string | Date) =>
+    new Date(v).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const assignedDriver = po?.driver_id ? (drivers ?? []).find((d) => d.id === po.driver_id) : null;
+  const eventType = requestRow.event_type as EventType;
+  const purchaseOrder: PurchaseOrderData = {
+    orderNo: requestRow.request_no,
+    issuedAt: kst(new Date()),
+    eventLabel: `${EVENT_TYPE_LABEL[eventType] ?? "기타"} 화환`,
+    tone: eventType === "funeral" ? "funeral" : "celebration",
+    rows: [
+      { label: "접수일시", value: requestRow.created_at ? kst(requestRow.created_at) : "-" },
+      { label: "고객명", value: customer?.name || "-" },
+      { label: "연락처", value: customer?.phone || "-" },
+      { label: "수거장소", value: requestRow.place_name || "-" },
+      { label: "주소", value: fullAddress || "-" },
+      { label: "수거희망", value: [requestRow.pickup_date, requestRow.pickup_time_slot].filter(Boolean).join(" ") || "-" },
+      { label: "수량", value: quantityText },
+      { label: "리본회수", value: requestRow.ribbon_wanted ? "고객 리본 회수 희망" : "해당 없음" },
+      {
+        label: "배정기사",
+        value: assignedDriver
+          ? [assignedDriver.name, assignedDriver.phone, assignedDriver.vehicle_number].filter(Boolean).join(" · ")
+          : "미배정",
+      },
+    ],
+    note: (requestRow.customer_note ?? "").trim(),
+  };
+
   const isCancelled = requestRow.status === "cancelled";
   let cancelInfo: CancelInfo | null = null;
   if (isCancelled) {
@@ -101,6 +130,7 @@ export default async function AdminRequestDetailPage({
           {cancelInfo?.at ? ` · ${new Date(cancelInfo.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}` : ""}
         </div>
       )}
+      {!isCancelled && <PurchaseOrderCard data={purchaseOrder} />}
       <CustomerCopyPanel items={copyItems} />
       <div className="mt-4 max-w-xs">
         <CancelRequestButton
