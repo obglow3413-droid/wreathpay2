@@ -124,6 +124,7 @@ export default function DriverApp({ driverName }: { driverName: string }) {
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const seen = useRef<Set<string> | null>(null);
   const approvedSeen = useRef<Set<string> | null>(null);
+  const statusSeen = useRef<string | null>(null);
   const audio = useRef<AudioContext | null>(null);
 
   const showToast = useCallback((t: string) => {
@@ -175,6 +176,12 @@ export default function DriverApp({ driverName }: { driverName: string }) {
         showToast("✅ 관제가 배차를 승인했어요! 고객에게 전화해 주세요");
       }
       approvedSeen.current = ok;
+      // 관제가 접속을 승인하면 대기 화면 → 대시보드로 자동 전환 + 알림
+      if (statusSeen.current && statusSeen.current !== "approved" && data.me.status === "approved") {
+        ding();
+        showToast("🎉 관제가 접속을 승인했어요! 이제 콜을 받을 수 있어요");
+      }
+      statusSeen.current = data.me.status;
       setFeed(data);
     } catch {
       setLoadError("인터넷 연결을 확인해 주세요.");
@@ -240,14 +247,14 @@ export default function DriverApp({ driverName }: { driverName: string }) {
       <div className="flex min-h-dvh flex-col bg-foreground px-6 pt-14 pb-10 text-white">
         <AppMark light />
         <p className="mt-8 text-[44px]">{suspended ? "⏸" : "⏳"}</p>
-        <h1 className="mt-3 text-[24px] font-extrabold">{suspended ? "배차가 잠시 정지됐어요" : `${name} 기사님, 등록 확인 중이에요`}</h1>
+        <h1 className="mt-3 text-[24px] font-extrabold">{suspended ? "배차가 잠시 정지됐어요" : `${name} 기사님, 접속 승인 대기 중이에요`}</h1>
         <p className="mt-3 text-[14.5px] leading-relaxed text-white/65">
           {suspended
             ? "꽃페이 관제에 연락해 주세요."
-            : "꽃페이 관제에서 등록을 마치면 새 콜을 받을 수 있어요."}
+            : "꽃페이 관제에 접속 요청이 갔어요. 승인되는 즉시 이 화면이 자동으로 열려요. 화면을 켜 두시면 알림음이 울려요."}
         </p>
         <button type="button" onClick={load} className="mt-8 h-12 rounded-xl bg-white/10 text-[15px] font-bold">
-          승인 여부 다시 확인
+          지금 다시 확인
         </button>
         <div className="mt-6">
           <InstallAppButton appName="꽃페이 기사" />

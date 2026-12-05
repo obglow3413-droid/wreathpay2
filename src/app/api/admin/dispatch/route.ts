@@ -337,7 +337,7 @@ export async function POST(req: Request) {
         const { data: d } = await svc.from("drivers").update({ status: "approved", is_active: true, approved_at: now }).eq("id", b.driverId!).select("name, phone").single();
         if (b.action === "driver_approve") await smsDriver(d?.phone, `${d?.name} 기사님, 가입이 승인됐어요 🎉 이제 새 콜을 받을 수 있어요.`);
         await auditLog(user.id, b.action === "driver_approve" ? "driver.approve" : "driver.resume", b.driverId!, {});
-        return NextResponse.json({ ok: true, message: "승인했어요." });
+        return NextResponse.json({ ok: true, message: "승인했어요. 기사님 앱이 자동으로 열려요." });
       }
       case "driver_reject":
       case "driver_suspend": {

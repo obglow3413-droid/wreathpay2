@@ -11,7 +11,7 @@ import InstallAppButton from "@/components/admin/InstallAppButton";
 const NAV_ITEMS = [
   { href: "/admin", label: "대시보드" },
   { href: "/admin/requests", label: "신청목록" },
-  { href: "/admin/dispatch", label: "배차 관제" },
+  { href: "/admin/dispatch", label: "배차 관제(관리자)" },
   { href: "/admin/schedule", label: "수거 일정 보드" },
   { href: "/admin/settlements", label: "정산 대기" },
   { href: "/admin/profit", label: "건별 수익" },
@@ -19,7 +19,6 @@ const NAV_ITEMS = [
   { href: "/admin/ribbons", label: "리본 명단" },
   { href: "/admin/reviews", label: "고객 후기" },
   { href: "/admin/places", label: "수거 가능 장소" },
-  { href: "/admin/drivers", label: "기사 지원서(이전)" },
   { href: "/admin/partners", label: "업체/파트너" },
   { href: "/admin/members", label: "가입회원" },
   { href: "/admin/settings", label: "설정" },
@@ -29,10 +28,12 @@ export default function AdminSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [received, setReceived] = useState(0);
+  const [dispatchCount, setDispatchCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
 
   // 새 접수 알람: 20초마다 확인 → 배지·탭 제목 + 화면 알림창 + 알림음 + (허용 시) 브라우저 알림
-  const [alarm, setAlarm] = useState<{ id: string; label: string } | null>(null);
+  const [alarm, setAlarm] = useState<{ title: string; label: string; href: string } | null>(null);
+  const lastDispatch = useRef<string | null>(null);
   const [notifyState, setNotifyState] = useState<"unknown" | "default" | "granted" | "denied">("unknown");
   const lastSeen = useRef<string | null>(null);
   useEffect(() => {
@@ -67,11 +68,28 @@ export default function AdminSidebar() {
         .then((j) => {
           if (!alive || !j) return;
           setReceived(j.received ?? 0);
+          // 배차 관제: 기사 접속 승인 요청·배차 승인 요청이 새로 생기면 알림
+          const d = j.dispatch as { count: number; drivers: number; latest: { at: string; title: string; label: string } | null } | undefined;
+          if (d) {
+            setDispatchCount(d.count ?? 0);
+            if (d.latest) {
+              if (lastDispatch.current && d.latest.at > lastDispatch.current) {
+                setAlarm({ title: d.latest.title, label: d.latest.label, href: d.latest.title.startsWith("기사") ? "/admin/dispatch?tab=drivers" : "/admin/dispatch" });
+                beep();
+                try {
+                  if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                    new Notification(`KKOT PAY ${d.latest.title}`, { body: d.latest.label, tag: d.latest.at });
+                  }
+                } catch {}
+              }
+              lastDispatch.current = d.latest.at;
+            } else if (!lastDispatch.current) lastDispatch.current = new Date(0).toISOString();
+          }
           const latest = j.latest as { id: string; createdAt: string; label: string } | null;
           if (!latest) return;
           // 처음 불러올 때는 기준만 잡고, 그 뒤에 더 새로운 접수가 생기면 알린다
           if (lastSeen.current && latest.createdAt > lastSeen.current) {
-            setAlarm({ id: latest.id, label: latest.label });
+            setAlarm({ title: "새 접수가 들어왔어요", label: latest.label || "새 신청", href: `/admin/requests/${latest.id}` });
             beep();
             try {
               if (typeof Notification !== "undefined" && Notification.permission === "granted") {
@@ -113,8 +131,8 @@ export default function AdminSidebar() {
         className="relative flex h-10 items-center gap-1.5 rounded-lg border border-border px-3 text-[13.5px] font-semibold"
       >
         ☰ 메뉴
-        {received > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{received}</span>
+        {received + dispatchCount > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{received + dispatchCount}</span>
         )}
       </button>
     </header>
@@ -145,6 +163,9 @@ export default function AdminSidebar() {
               {item.href === "/admin/requests" && received > 0 && (
                 <span className="ml-2 rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{received}</span>
               )}
+              {item.href === "/admin/dispatch" && dispatchCount > 0 && (
+                <span className="ml-2 rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{dispatchCount}</span>
+              )}
             </Link>
           );
         })}
@@ -170,10 +191,10 @@ export default function AdminSidebar() {
 
       {alarm && (
         <div role="alert" className="fixed right-5 top-5 z-[100] w-[320px] rounded-2xl border border-brass bg-white p-4 shadow-2xl">
-          <p className="text-[12px] font-bold text-brass">새 접수가 들어왔어요</p>
-          <p className="mt-1 text-[14.5px] font-bold leading-snug">{alarm.label || "새 신청"}</p>
+          <p className="text-[12px] font-bold text-brass">{alarm.title}</p>
+          <p className="mt-1 text-[14.5px] font-bold leading-snug">{alarm.label}</p>
           <div className="mt-3 flex gap-2">
-            <Link href={`/admin/requests/${alarm.id}`} onClick={() => setAlarm(null)} className="flex h-10 flex-1 items-center justify-center rounded-lg bg-brand text-[13.5px] font-semibold text-white">
+            <Link href={alarm.href} onClick={() => setAlarm(null)} className="flex h-10 flex-1 items-center justify-center rounded-lg bg-brand text-[13.5px] font-semibold text-white">
               바로 보기
             </Link>
             <button type="button" onClick={() => setAlarm(null)} className="h-10 rounded-lg border border-border px-3 text-[13px] text-muted">

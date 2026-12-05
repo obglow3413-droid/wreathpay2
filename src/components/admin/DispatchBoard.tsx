@@ -85,7 +85,10 @@ export default function DispatchBoard() {
   }, []);
 
   useEffect(() => {
+    // ?tab=drivers 로 들어오면 기사 관리 탭부터(알림에서 바로 이동)
+    const t0 = new URLSearchParams(window.location.search).get("tab");
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (t0 && ["requested", "open", "active", "completion", "payable", "drivers"].includes(t0)) setTab(t0 as Tab);
     load();
     const t = window.setInterval(() => document.visibilityState === "visible" && load(), 15_000);
     return () => window.clearInterval(t);
@@ -126,7 +129,7 @@ export default function DispatchBoard() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-[20px] font-bold">배차 관제</h1>
+          <h1 className="text-[20px] font-bold">배차 관제(관리자)</h1>
           <p className="mt-1 text-[13px] text-muted">기사 등록은 여기서(내부) 하고, 기사 앱에서 들어온 배차 요청·완료를 승인해요. 오류는 취소·재배정으로 바로잡아요. 15초마다 자동 갱신.</p>
         </div>
         <p className="text-[12.5px] text-muted">이번 달 지급 완료 {won(s?.paidMonthAmount ?? 0)}</p>
@@ -136,6 +139,31 @@ export default function DispatchBoard() {
       {b && !b.summary.smsConfigured && (
         <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
           <b>문자 발송이 아직 설정되지 않았어요.</b> 새 콜 알림·고객 알림 문자가 나가지 않아요. 기사님은 <b>kkotpay.kr/kd</b> 에서 휴대폰 번호 + 차량번호 뒤 4자리로 바로 들어올 수 있어요(링크 복사 → 카톡 전달도 가능). (알리고 API 키·발신번호를 설정하면 자동 발송돼요)
+        </div>
+      )}
+      {(b?.drivers ?? []).filter((d) => d.status === "pending").length > 0 && (
+        <div className="mt-4 rounded-xl border-2 border-brass bg-white p-4">
+          <p className="text-[14px] font-bold text-brass">🔔 기사 접속 승인 요청</p>
+          <ul className="mt-2 divide-y divide-border">
+            {(b?.drivers ?? [])
+              .filter((d) => d.status === "pending")
+              .map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <span className="text-[14px]">
+                    <b>{d.name}</b> <span className="text-muted">{d.phone} · 호루 {d.vehicle ?? "-"} · {ago(d.createdAt)}</span>
+                  </span>
+                  <span className="flex gap-2">
+                    <button type="button" disabled={busy !== null} onClick={() => act("driver_approve", { driverId: d.id })} className="h-9 rounded-lg bg-brand px-4 text-[13px] font-semibold text-white disabled:opacity-50">
+                      접속 승인
+                    </button>
+                    <button type="button" disabled={busy !== null} onClick={() => act("driver_reject", { driverId: d.id }, `${d.name} 기사 접속 요청을 거절할까요?`)} className="h-9 rounded-lg border border-border px-3 text-[13px] disabled:opacity-50">
+                      거절
+                    </button>
+                  </span>
+                </li>
+              ))}
+          </ul>
+          <p className="mt-1 text-[12px] text-muted">승인하면 기사님 휴대폰의 대기 화면이 자동으로 대시보드로 바뀌어요.</p>
         </div>
       )}
       {newLink && (
@@ -334,6 +362,13 @@ export default function DispatchBoard() {
           ))}
 
         {/* 기사 */}
+        {tab === "drivers" && (
+          <p className="text-right text-[12.5px]">
+            <Link href="/admin/drivers" className="text-muted underline">
+              홈페이지 기사 지원서 보기
+            </Link>
+          </p>
+        )}
         {tab === "drivers" && (
           <DriverRegister
             busy={busy !== null}
