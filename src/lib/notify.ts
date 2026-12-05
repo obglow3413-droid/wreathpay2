@@ -3,11 +3,54 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { sendAdminMail } from "@/lib/mailer";
 
 /**
- * 진행 알림(문자) 발송. Solapi 환경변수가 없으면 아무것도 보내지 않는다(= 신청만 저장, 발송은 키 설정 후).
- *   SOLAPI_API_KEY / SOLAPI_API_SECRET / SOLAPI_SENDER(사전 등록된 발신번호)
+ * 문자 발송. 알리고 또는 솔라피 중 설정된 쪽으로 보낸다(둘 다 없으면 보내지 않음 = 저장만, 발송은 키 설정 후).
+ *   알리고(우선): ALIGO_API_KEY / ALIGO_USER_ID / ALIGO_SENDER(사이트에 사전 등록된 발신번호)
+ *   솔라피:       SOLAPI_API_KEY / SOLAPI_API_SECRET / SOLAPI_SENDER
  */
-export function isSmsConfigured(): boolean {
+function isAligoConfigured(): boolean {
+  return Boolean(process.env.ALIGO_API_KEY && process.env.ALIGO_USER_ID && process.env.ALIGO_SENDER);
+}
+function isSolapiConfigured(): boolean {
   return Boolean(process.env.SOLAPI_API_KEY && process.env.SOLAPI_API_SECRET && process.env.SOLAPI_SENDER);
+}
+export function isSmsConfigured(): boolean {
+  return isAligoConfigured() || isSolapiConfigured();
+}
+export function smsProvider(): "aligo" | "solapi" | null {
+  return isAligoConfigured() ? "aligo" : isSolapiConfigured() ? "solapi" : null;
+}
+
+/** 통신사 문자(EUC-KR)에서 깨지는 이모지·특수기호를 지운다 */
+function smsSafe(text: string): string {
+  return text
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
+}
+/** EUC-KR 기준 바이트(한글 2, 그 외 1) */
+function smsBytes(text: string): number {
+  let n = 0;
+  for (const ch of text) n += ch.charCodeAt(0) > 127 ? 2 : 1;
+  return n;
+}
+
+async function sendAligo(to: string, text: string): Promise<boolean> {
+  const msg = smsSafe(text);
+  const long = smsBytes(msg) > 90;
+  const body = new URLSearchParams({
+    key: process.env.ALIGO_API_KEY!,
+    user_id: process.env.ALIGO_USER_ID!,
+    sender: process.env.ALIGO_SENDER!.replace(/\D/g, ""),
+    receiver: to.replace(/\D/g, ""),
+    msg,
+    msg_type: long ? "LMS" : "SMS",
+    ...(long ? { title: "[KKOT PAY]" } : {}),
+  });
+  const res = await fetch("https://apis.aligo.in/send/", { method: "POST", body, signal: AbortSignal.timeout(8000) });
+  const json = (await res.json().catch(() => ({}))) as { result_code?: number | string; message?: string };
+  const ok = res.ok && Number(json.result_code) > 0;
+  if (!ok) console.error("[notify] aligo", res.status, json.result_code, json.message);
+  return ok;
 }
 
 const SITE = "https://kkotpay.kr";
@@ -32,6 +75,7 @@ function message(status: string, requestNo: string, pickupDate: string | null): 
 }
 
 export async function sendSms(to: string, text: string): Promise<boolean> {
+  if (isAligoConfigured()) return sendAligo(to, text);
   const date = new Date().toISOString();
   const salt = crypto.randomBytes(16).toString("hex");
   const signature = crypto.createHmac("sha256", process.env.SOLAPI_API_SECRET!).update(date + salt).digest("hex");
@@ -41,7 +85,7 @@ export async function sendSms(to: string, text: string): Promise<boolean> {
       "content-type": "application/json",
       Authorization: `HMAC-SHA256 apiKey=${process.env.SOLAPI_API_KEY}, date=${date}, salt=${salt}, signature=${signature}`,
     },
-    body: JSON.stringify({ message: { to: to.replace(/\D/g, ""), from: process.env.SOLAPI_SENDER!.replace(/\D/g, ""), text } }),
+    body: JSON.stringify({ message: { to: to.replace(/\D/g, ""), from: process.env.SOLAPI_SENDER!.replace(/\D/g, ""), text: smsSafe(text) } }),
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) console.error("[notify] solapi", res.status, (await res.text()).slice(0, 200));

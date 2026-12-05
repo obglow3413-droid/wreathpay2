@@ -42,7 +42,7 @@ export default function NotifySettings() {
       <p className="mt-1 text-[12.5px] text-muted">새 접수·고객 취소·일정 변경·웨딩 파트너 신청이 생기면 문자와 메일로 알려드려요.</p>
       <ul className="mt-3 space-y-2 text-[13.5px]">
         <li className="flex items-center justify-between">
-          <span>문자 (솔라피)</span>
+          <span>문자 (알리고·솔라피)</span>
           {s ? badge(s.sms && s.smsTo) : "…"}
         </li>
         <li className="flex items-center justify-between">
