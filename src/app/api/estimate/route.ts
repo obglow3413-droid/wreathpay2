@@ -69,6 +69,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "필수 입력값이 누락되었어요." }, { status: 400 });
     }
 
+    // 수거 희망일: 날짜 형식이 아니거나 이미 지난 날짜(한국 시간 기준 어제 이전)면 다시 고르도록 안내
+    const kstYesterday = new Date(Date.now() + 9 * 3600_000 - 24 * 3600_000).toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pickupDate) || pickupDate < kstYesterday) {
+      return NextResponse.json(
+        { error: "수거 희망일이 지난 날짜예요. 날짜를 다시 골라주세요." },
+        { status: 400 }
+      );
+    }
+
     const isSupabaseConfigured = Boolean(
       process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
     );
