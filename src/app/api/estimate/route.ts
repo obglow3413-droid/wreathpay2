@@ -6,7 +6,7 @@ import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { generateRequestNo } from "@/lib/pricing";
 import { notifyAdmin } from "@/lib/notify";
 import { filesToAiImages, isAiEstimateConfigured, runAiEstimate } from "@/lib/aiEstimate";
-import type { EventType, QuantityRange } from "@/lib/types";
+import { EVENT_TYPE_LABEL, QUANTITY_RANGE_LABEL, type EventType, type QuantityRange } from "@/lib/types";
 import { attachWeddingReferral, WP_CODE_RE } from "@/lib/weddingPartners";
 
 export const runtime = "nodejs";
@@ -238,7 +238,23 @@ export async function POST(request: Request) {
       });
     }
 
-    await notifyAdmin(`[KKOT PAY] 새 접수가 들어왔어요. (${estimateRequest.request_no} · ${placeName} · ${pickupDate})`);
+    await notifyAdmin(
+      `[KKOT PAY] 새 접수 ${customerName} ${customerPhone} / ${placeName} / ${pickupDate} ${pickupTimeSlot} / ${QUANTITY_RANGE_LABEL[quantityRange] ?? quantityRange}`,
+      {
+        subject: `[KKOT PAY] 새 접수 · ${placeName} · ${pickupDate} ${pickupTimeSlot}`,
+        rows: [
+          { label: "접수번호", value: estimateRequest.request_no },
+          { label: "구분", value: EVENT_TYPE_LABEL[eventType] ?? eventType },
+          { label: "고객명", value: customerName },
+          { label: "연락처", value: customerPhone },
+          { label: "수거장소", value: placeName },
+          { label: "주소", value: [address, addressDetail].filter(Boolean).join(" ") },
+          { label: "수거희망", value: `${pickupDate} ${pickupTimeSlot}` },
+          { label: "수량", value: QUANTITY_RANGE_LABEL[quantityRange] ?? quantityRange },
+        ],
+        link: `https://kkotpay.kr/admin/requests/${estimateRequest.id}`,
+      }
+    );
 
     const res = NextResponse.json({ requestNo: estimateRequest.request_no });
     // 이 브라우저를 "이 번호로 신청한 기기"로 표시(계좌 등록·취소 보호용)

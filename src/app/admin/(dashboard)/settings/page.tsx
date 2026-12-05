@@ -1,3 +1,4 @@
+import NotifySettings from "@/components/admin/NotifySettings";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { QUANTITY_POLICY } from "@/lib/pricing";
@@ -51,6 +52,7 @@ export default async function AdminSettingsPage() {
         </div>
       )}
 
+      <NotifySettings />
       <SettingsForm initialPrices={prices} initialPolicy={policy} />
       <HomeStatsForm initial={await getHomeStats()} />
     </div>

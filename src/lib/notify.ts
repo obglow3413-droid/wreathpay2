@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import { sendAdminMail } from "@/lib/mailer";
 
 /**
  * 진행 알림(문자) 발송. Solapi 환경변수가 없으면 아무것도 보내지 않는다(= 신청만 저장, 발송은 키 설정 후).
@@ -69,13 +70,23 @@ export async function notifyStatusChange(requestId: string, status: string): Pro
   }
 }
 
-/** 관리자에게 문자 알림(Solapi 설정 + ADMIN_NOTIFY_PHONE 이 있을 때만). 없으면 조용히 건너뛴다. */
-export async function notifyAdmin(text: string): Promise<void> {
-  try {
-    const to = process.env.ADMIN_NOTIFY_PHONE;
-    if (!to || !isSmsConfigured()) return;
-    await sendSms(to, text);
-  } catch (e) {
-    console.error("[notifyAdmin]", e);
+/**
+ * 관리자 알림: 문자(Solapi 설정 + ADMIN_NOTIFY_PHONE, 쉼표로 여러 번호) + 메일(NOTIFY_SMTP_* 설정 시).
+ * 설정이 없는 채널은 조용히 건너뛰고, 실패해도 예외를 던지지 않는다(접수 처리는 계속).
+ */
+export async function notifyAdmin(
+  text: string,
+  mail?: { subject: string; rows: { label: string; value: string }[]; link?: string }
+): Promise<void> {
+  const jobs: Promise<unknown>[] = [];
+  const phones = (process.env.ADMIN_NOTIFY_PHONE || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (phones.length && isSmsConfigured()) {
+    for (const to of phones) jobs.push(sendSms(to, text).catch((e) => console.error("[notifyAdmin sms]", e)));
   }
+  jobs.push(
+    sendAdminMail(mail?.subject ?? text.replace(/^\[KKOT PAY\]\s*/, "[KKOT PAY] "), mail?.rows ?? [{ label: "내용", value: text }], mail?.link).catch(
+      (e) => console.error("[notifyAdmin mail]", e)
+    )
+  );
+  await Promise.all(jobs);
 }
