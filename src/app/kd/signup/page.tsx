@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
-import { BANKS } from "@/lib/payoutAccount";
-import SignupForm from "./SignupForm";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "기사 가입" };
-
-export default function DriverSignupPage() {
-  return <SignupForm banks={[...BANKS]} />;
+/** 기사 등록은 꽃페이 관제(내부)에서만 한다 → 기사 앱 첫 화면으로 */
+export default function DriverSignupMoved() {
+  redirect("/kd");
 }

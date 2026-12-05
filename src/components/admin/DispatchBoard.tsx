@@ -42,6 +42,8 @@ type Driver = {
   createdAt: string;
   working: number;
   unpaid: number;
+  memo: string | null;
+  link: string | null;
 };
 type Board = {
   requested: Item[];
@@ -113,7 +115,7 @@ export default function DispatchBoard() {
     ["active", "진행 중", s?.active ?? 0, false],
     ["completion", "완료 확인", s?.completion ?? 0, (s?.completion ?? 0) > 0],
     ["payable", "운임 지급", won(s?.payableAmount ?? 0), (s?.payableAmount ?? 0) > 0],
-    ["drivers", "기사", s?.pendingDrivers ? `가입 ${s.pendingDrivers}` : (b?.drivers.length ?? 0), (s?.pendingDrivers ?? 0) > 0],
+    ["drivers", "기사 관리", (b?.drivers ?? []).filter((d) => d.status === "approved").length, (s?.pendingDrivers ?? 0) > 0],
   ];
 
   const card = "rounded-xl border border-border bg-white p-4";
@@ -124,7 +126,7 @@ export default function DispatchBoard() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-[20px] font-bold">배차 관제</h1>
-          <p className="mt-1 text-[13px] text-muted">기사 앱(별도)에서 들어온 배차 요청·완료를 승인하고, 오류는 취소·재배정으로 바로잡아요. 15초마다 자동 갱신.</p>
+          <p className="mt-1 text-[13px] text-muted">기사 등록은 여기서(내부) 하고, 기사 앱에서 들어온 배차 요청·완료를 승인해요. 오류는 취소·재배정으로 바로잡아요. 15초마다 자동 갱신.</p>
         </div>
         <p className="text-[12.5px] text-muted">이번 달 지급 완료 {won(s?.paidMonthAmount ?? 0)}</p>
       </div>
@@ -312,6 +314,7 @@ export default function DispatchBoard() {
           ))}
 
         {/* 기사 */}
+        {tab === "drivers" && <DriverRegister onCreate={(driver) => act("driver_create", { driver })} busy={busy !== null} />}
         {tab === "drivers" &&
           (b?.drivers.length ? (
             [...b.drivers]
@@ -333,8 +336,9 @@ export default function DispatchBoard() {
                         </span>
                       </p>
                       <p className="mt-0.5 text-[12.5px] text-muted">
-                        호루 {d.vehicle ?? "-"} · {d.region ?? "지역 미선택"} · {d.bank ?? "계좌 미등록"} · 가입 {new Date(d.createdAt).toLocaleDateString("ko-KR")}
+                        호루 {d.vehicle ?? "-"} · {d.region ?? "지역 미선택"} · {d.bank ?? "계좌 미등록"} · 등록 {new Date(d.createdAt).toLocaleDateString("ko-KR")}
                       </p>
+                      {d.memo && <p className="text-[12.5px] text-muted">📝 {d.memo}</p>}
                       {d.status === "approved" && (
                         <p className="text-[12.5px] text-muted">
                           진행 {d.working}건 · 미지급 {won(d.unpaid)}
@@ -361,19 +365,100 @@ export default function DispatchBoard() {
                             정지 해제
                           </button>
                         )}
-                        {d.status !== "rejected" && (
-                          <button type="button" disabled={busy !== null} onClick={() => act("driver_reset_pin", { driverId: d.id }, "임시 비밀번호를 만들어 기사에게 문자로 보낼까요?")} className={`${btn} border border-border`}>
-                            비밀번호 재설정
-                          </button>
+                        {d.status === "approved" && d.link && (
+                          <>
+                            <button type="button" disabled={busy !== null} onClick={() => act("send_link", { driverId: d.id })} className={`${btn} border border-border`}>
+                              접속 링크 문자
+                            </button>
+                            <button type="button" onClick={() => navigator.clipboard?.writeText(d.link!)} className={`${btn} border border-border`}>
+                              링크 복사
+                            </button>
+                            <button type="button" disabled={busy !== null} onClick={() => act("rotate_link", { driverId: d.id }, "새 링크를 발급할까요? 이전 링크와 기존 접속은 모두 끊기고, 새 링크가 문자로 가요.")} className={`${btn} border border-border`}>
+                              링크 재발급
+                            </button>
+                          </>
                         )}
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => {
+                            const memo = window.prompt("관제 메모 (예: 주 활동 시간, 특이사항)", d.memo ?? "");
+                            if (memo !== null) act("driver_update", { driverId: d.id, driver: { memo } });
+                          }}
+                          className={`${btn} border border-border`}
+                        >
+                          메모
+                        </button>
                       </div>
                     </div>
                   </div>
                 </div>
               ))
           ) : (
-            <Empty text="아직 가입한 기사가 없어요. 기사 앱 가입 링크를 공유해 주세요." />
+            <Empty text="등록된 기사가 없어요. 위에서 기사를 등록하면 접속 링크가 문자로 가요." />
           ))}
+      </div>
+    </div>
+  );
+}
+
+const BANKS = ["국민은행", "신한은행", "우리은행", "하나은행", "농협은행", "기업은행", "SC제일은행", "카카오뱅크", "토스뱅크", "케이뱅크", "새마을금고", "우체국", "수협은행", "부산은행", "대구은행", "광주은행", "전북은행", "경남은행", "제주은행", "신협"];
+
+/** 기사 등록(내부): 등록 즉시 활동 상태 + 전용 접속 링크 문자 → 기사는 링크 한 번으로 바로 대시보드 */
+function DriverRegister({ onCreate, busy }: { onCreate: (d: Record<string, unknown>) => Promise<unknown>; busy: boolean }) {
+  const empty = { name: "", phone: "", vehicleNumber: "", region: "", bank: "", holder: "", account: "", memo: "" };
+  const [f, setF] = useState(empty);
+  const [open, setOpen] = useState(false);
+  const [sendLink, setSendLink] = useState(true);
+  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const input = "h-10 w-full rounded-lg border border-border bg-white px-3 text-[13.5px]";
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="w-full rounded-xl border-2 border-dashed border-brass/50 bg-white py-4 text-[14.5px] font-bold">
+        ＋ 기사 등록 (화환 전용 호루)
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-xl border-2 border-brass/50 bg-white p-4">
+      <p className="text-[15px] font-bold">기사 등록</p>
+      <p className="mt-0.5 text-[12.5px] text-muted">등록하면 바로 활동 상태가 되고, 기사님께 전용 접속 링크가 문자로 가요. 링크를 누르면 로그인 없이 바로 대시보드로 들어가요.</p>
+      <div className="mt-3 grid gap-2 md:grid-cols-4">
+        <input className={input} placeholder="이름 *" value={f.name} onChange={set("name")} />
+        <input className={input} placeholder="휴대폰 *" inputMode="tel" value={f.phone} onChange={set("phone")} />
+        <input className={input} placeholder="호루 차량번호 *" value={f.vehicleNumber} onChange={set("vehicleNumber")} />
+        <input className={input} placeholder="주 활동 지역" value={f.region} onChange={set("region")} />
+        <select className={input} value={f.bank} onChange={set("bank")}>
+          <option value="">은행 (선택)</option>
+          {BANKS.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <input className={input} placeholder="예금주" value={f.holder} onChange={set("holder")} />
+        <input className={input} placeholder="계좌번호" inputMode="numeric" value={f.account} onChange={set("account")} />
+        <input className={input} placeholder="메모" value={f.memo} onChange={set("memo")} />
+      </div>
+      <label className="mt-3 flex items-center gap-2 text-[13px]">
+        <input type="checkbox" checked={sendLink} onChange={(e) => setSendLink(e.target.checked)} /> 등록 즉시 접속 링크 문자 보내기
+      </label>
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            const r = await onCreate({ ...f, sendLink });
+            if (r) {
+              setF(empty);
+              setOpen(false);
+            }
+          }}
+          className="h-10 rounded-lg bg-brand px-4 text-[13.5px] font-semibold text-white disabled:opacity-50"
+        >
+          등록
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="h-10 rounded-lg border border-border px-4 text-[13.5px]">
+          취소
+        </button>
       </div>
     </div>
   );

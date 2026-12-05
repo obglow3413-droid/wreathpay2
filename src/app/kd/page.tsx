@@ -7,7 +7,8 @@ import LoginForm from "./LoginForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function DriverAppHome() {
+export default async function DriverAppHome({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
+  const { e } = await searchParams;
   const token = (await cookies()).get(DRIVER_COOKIE)?.value ?? null;
   let driver: Awaited<ReturnType<typeof driverFromToken>> = null;
   if (token && isServiceRoleConfigured()) {
@@ -17,6 +18,6 @@ export default async function DriverAppHome() {
       console.error("[kd home]", e);
     }
   }
-  if (!driver || driver.status === "rejected") return <LoginForm />;
+  if (!driver || driver.status === "rejected") return <LoginForm linkError={e === "link"} />;
   return <DriverApp driverName={driver.name} />;
 }

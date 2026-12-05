@@ -101,6 +101,24 @@ export async function smsDriver(phone: string | null | undefined, text: string):
   }
 }
 
+/** 기사 전용 접속 링크 문자(누르면 바로 대시보드). 관제 등록·재발송·'링크 다시 받기'에서 쓴다. */
+export async function sendDriverLink(d: { name: string; phone: string; access_token: string }): Promise<boolean> {
+  try {
+    if (!isSmsConfigured() || !d.phone || !d.access_token) return false;
+    return await sendSms(
+      d.phone,
+      `[꽃페이 기사] ${d.name} 기사님, 꽃페이 배차 앱이에요.\n아래 링크를 누르면 바로 접속돼요. 열린 화면에서 '홈 화면에 추가'해 두시면 다음부터 아이콘으로 바로 들어와요.\n(본인 전용 링크라 다른 분께 공유하지 마세요)\n${driverLinkUrl(d.access_token)}`
+    );
+  } catch (e) {
+    console.error("[sendDriverLink]", e);
+    return false;
+  }
+}
+
+export function driverLinkUrl(token: string) {
+  return `${DRIVER_APP_URL}/go/${token}`;
+}
+
 /** 기사가 고객과 시간 약속을 잡으면 고객에게 방문 예정 문자 */
 export async function notifyCustomerAppointment(requestId: string, driverName: string, whenText: string): Promise<void> {
   try {

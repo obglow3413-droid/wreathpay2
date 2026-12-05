@@ -1,9 +1,8 @@
-import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * 꽃페이 기사 앱 로그인: 전화번호 + 비밀번호(숫자 4~6자리).
- * 로그인하면 기사 고유 토큰(drivers.access_token)을 httpOnly 쿠키로 둔다. 비밀번호는 scrypt 해시로만 저장.
+ * 꽃페이 기사 앱 접속: 관제가 기사를 등록하면 전용 링크(/kd/go/토큰)가 문자로 간다.
+ * 링크를 누르면 기사 고유 토큰(drivers.access_token)을 httpOnly 쿠키로 두고 바로 대시보드로 들어간다(비밀번호 없음).
  */
 export const DRIVER_COOKIE = "kd_s";
 export const DRIVER_COOKIE_MAX_AGE = 60 * 60 * 24 * 180; // 180일
@@ -12,22 +11,6 @@ export const DRIVER_COOKIE_MAX_AGE = 60 * 60 * 24 * 180; // 180일
 export const DRIVER_APP_URL = (process.env.DRIVER_APP_URL || "https://kkotpay.kr/kd").replace(/\/$/, "");
 
 export const digits = (s: string) => s.replace(/\D/g, "");
-
-export function hashPin(pin: string): string {
-  const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(pin, salt, 32);
-  return `${salt.toString("base64")}:${hash.toString("base64")}`;
-}
-
-export function verifyPin(pin: string, stored: string | null | undefined): boolean {
-  if (!stored || !stored.includes(":")) return false;
-  const [s, h] = stored.split(":");
-  const expected = Buffer.from(h, "base64");
-  const actual = crypto.scryptSync(pin, Buffer.from(s, "base64"), expected.length);
-  return crypto.timingSafeEqual(expected, actual);
-}
-
-export const PIN_RE = /^\d{4,6}$/;
 
 export function cookieHeader(token: string | null): string {
   const base = `${DRIVER_COOKIE}=${token ?? ""}; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -75,7 +58,7 @@ export async function findDriverByPhone(svc: SupabaseClient, phone: string) {
   const p = digits(phone);
   const { data } = await svc
     .from("drivers")
-    .select("id, name, phone, status, is_active, pin_hash, access_token, created_at")
+    .select("id, name, phone, status, is_active, access_token, created_at")
     .order("created_at", { ascending: false })
     .limit(500);
   return (data ?? []).filter((d) => digits(d.phone) === p);

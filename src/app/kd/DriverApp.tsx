@@ -240,11 +240,11 @@ export default function DriverApp({ driverName }: { driverName: string }) {
       <div className="flex min-h-dvh flex-col bg-foreground px-6 pt-14 pb-10 text-white">
         <AppMark light />
         <p className="mt-8 text-[44px]">{suspended ? "⏸" : "⏳"}</p>
-        <h1 className="mt-3 text-[24px] font-extrabold">{suspended ? "배차가 잠시 정지됐어요" : `${name} 기사님, 가입 신청 완료!`}</h1>
+        <h1 className="mt-3 text-[24px] font-extrabold">{suspended ? "배차가 잠시 정지됐어요" : `${name} 기사님, 등록 확인 중이에요`}</h1>
         <p className="mt-3 text-[14.5px] leading-relaxed text-white/65">
           {suspended
             ? "꽃페이 관제에 연락해 주세요."
-            : "관제에서 호루 차량을 확인하고 있어요. 승인되면 문자로 알려드리고, 그때부터 새 콜을 받을 수 있어요."}
+            : "꽃페이 관제에서 등록을 마치면 새 콜을 받을 수 있어요."}
         </p>
         <button type="button" onClick={load} className="mt-8 h-12 rounded-xl bg-white/10 text-[15px] font-bold">
           승인 여부 다시 확인

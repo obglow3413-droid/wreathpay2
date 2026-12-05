@@ -41,7 +41,7 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         { source: "/", has: host, destination: "/kd" },
-        { source: "/signup", has: host, destination: "/kd/signup" },
+        { source: "/go/:token", has: host, destination: "/kd/go/:token" },
         { source: "/:path((?!api/|_next/|kd|admin-icons/|favicon).+)", has: host, destination: "/kd" },
       ],
       afterFiles: [],

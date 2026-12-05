@@ -1,9 +1,7 @@
 import DriverMonthly from "@/components/admin/DriverMonthly";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import CopyButton from "@/components/status/CopyButton";
 import DriverApplicationActions from "@/components/admin/DriverApplicationActions";
-import { DRIVER_APP_URL } from "@/lib/driverSession";
 
 interface ApplicationRow {
   id: string;
@@ -58,17 +56,16 @@ export default async function AdminDriversPage() {
         <span className="text-[13px] text-muted">총 {applications.length}건</span>
       </div>
       <p className="mt-1 text-[13.5px] text-muted">
-        승인하면 배차 가능한 기사 목록에 자동으로 등록돼요.
+        승인하면 기사로 바로 등록되고, 기사님께 전용 접속 링크가 문자로 가요.
       </p>
 
       <section className="mt-6 rounded-xl border border-brass/40 bg-white p-5">
-        <h2 className="text-[15px] font-bold">기사는 이제 꽃페이 기사 앱에서 가입해요</h2>
+        <h2 className="text-[15px] font-bold">기사 등록은 배차 관제에서 해요</h2>
         <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-          화환 전용 호루 기사님은 기사 앱(별도 앱)에서 차량 사진과 함께 가입 신청하고, <b>배차 관제 &gt; 기사</b>에서 승인하면 콜을 받아요. 이 화면은 예전 홈페이지 지원서 기록용이에요.
+          홈페이지로 들어온 지원서를 보고 화환 전용 호루 차량이 맞으면 <b>배차 관제 &gt; 기사 관리 &gt; 기사 등록</b>에서 등록해 주세요. 등록하면 기사님께 전용 접속 링크가 문자로 가고, 링크 한 번이면 바로 기사 대시보드로 들어가요.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <a href="/admin/dispatch" className="rounded-lg bg-brand px-3 py-2 text-[13px] font-semibold text-white">배차 관제로 이동</a>
-          <CopyButton text={`${DRIVER_APP_URL}/signup`} label="기사 가입 링크 복사" />
         </div>
       </section>
 

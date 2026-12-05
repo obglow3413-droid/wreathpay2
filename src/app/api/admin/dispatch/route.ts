@@ -8,16 +8,19 @@ import { RIBBON_PHOTO_BUCKET } from "@/lib/ribbon";
 import {
   POOL_STATUSES,
   computeFare,
+  driverLinkUrl,
   eventLabel,
   getFareConfig,
   netOf,
   notifyDriversNewCall,
   qtyLabel,
   regionOf,
+  sendDriverLink,
   smsDriver,
   won,
 } from "@/lib/dispatch";
-import { hashPin } from "@/lib/driverSession";
+import { digits, findDriverByPhone } from "@/lib/driverSession";
+import { BANKS, encryptAccount, isAccountStorageConfigured } from "@/lib/payoutAccount";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +48,7 @@ export async function GET() {
 
   const { data: drivers } = await svc
     .from("drivers")
-    .select("id, name, phone, status, is_active, vehicle_number, vehicle_type, vehicle_photo_path, region, bank_name, account_holder, account_enc, sms_opt_in, created_at, approved_at")
+    .select("id, name, phone, status, is_active, vehicle_number, vehicle_type, vehicle_photo_path, region, bank_name, account_holder, account_enc, sms_opt_in, created_at, approved_at, access_token, admin_memo")
     .order("created_at", { ascending: false });
   const byId = new Map((drivers ?? []).map((d) => [d.id, d]));
   const driverBrief = (id: string | null) => {
@@ -149,6 +152,8 @@ export async function GET() {
         hasAccount: Boolean(d.account_enc),
         smsOptIn: d.sms_opt_in !== false,
         photo,
+        memo: d.admin_memo,
+        link: d.status === "approved" && d.access_token ? driverLinkUrl(d.access_token) : null,
         createdAt: d.created_at,
         working: mine.filter((x) => x.dispatchState && !["pending", "approved", "paid"].includes(x.fareState ?? "none")).length,
         unpaid: mine.filter((x) => x.fareState === "pending" || x.fareState === "approved").reduce((s, x) => s + x.fare, 0),
@@ -190,6 +195,7 @@ export async function GET() {
 
 type Body = {
   action: string;
+  driver?: { name?: string; phone?: string; vehicleNumber?: string; region?: string; bank?: string; holder?: string; account?: string; memo?: string; sendLink?: boolean };
   requestId?: string;
   requestIds?: string[];
   driverId?: string;
@@ -341,12 +347,78 @@ export async function POST(req: Request) {
         await auditLog(user.id, b.action === "driver_reject" ? "driver.reject" : "driver.suspend", b.driverId!, { reason: b.reason ?? null });
         return NextResponse.json({ ok: true, message: b.action === "driver_reject" ? "가입을 거절했어요." : "배차를 정지했어요." });
       }
-      case "driver_reset_pin": {
-        const pin = String(crypto.randomInt(1000, 10000));
-        const { data: d } = await svc.from("drivers").update({ pin_hash: hashPin(pin) }).eq("id", b.driverId!).select("phone").single();
-        await smsDriver(d?.phone, `임시 비밀번호: ${pin}\n로그인 후 그대로 쓰셔도 돼요.`);
-        await auditLog(user.id, "driver.reset_pin", b.driverId!, {});
-        return NextResponse.json({ ok: true, message: "임시 비밀번호를 문자로 보냈어요." });
+      case "driver_create": {
+        // 기사 정보는 관제(내부)에서 등록한다. 등록 즉시 승인 상태 + 전용 접속 링크 문자 발송.
+        const f = b.driver ?? {};
+        const name = String(f.name ?? "").trim().slice(0, 30);
+        const phone = digits(String(f.phone ?? ""));
+        const vehicleNumber = String(f.vehicleNumber ?? "").trim().slice(0, 20);
+        if (name.length < 2) return NextResponse.json({ error: "이름을 입력해 주세요." }, { status: 400 });
+        if (!/^01\d{8,9}$/.test(phone)) return NextResponse.json({ error: "휴대폰 번호를 확인해 주세요." }, { status: 400 });
+        if (vehicleNumber.length < 4) return NextResponse.json({ error: "호루 차량번호를 입력해 주세요." }, { status: 400 });
+        if ((await findDriverByPhone(svc, phone)).some((x) => x.status !== "rejected")) {
+          return NextResponse.json({ error: "이미 등록된 번호예요." }, { status: 409 });
+        }
+        const account = digits(String(f.account ?? ""));
+        const bank = String(f.bank ?? "");
+        const holder = String(f.holder ?? "").trim().slice(0, 30);
+        const withAccount = Boolean(bank && (BANKS as readonly string[]).includes(bank) && holder && account.length >= 8 && isAccountStorageConfigured());
+        const { data: created, error } = await svc
+          .from("drivers")
+          .insert({
+            name,
+            phone,
+            vehicle_number: vehicleNumber,
+            vehicle_type: "호루",
+            region: String(f.region ?? "").trim().slice(0, 50) || null,
+            admin_memo: String(f.memo ?? "").trim().slice(0, 200) || null,
+            status: "approved",
+            is_active: true,
+            approved_at: now,
+            ...(withAccount ? { bank_name: bank, account_holder: holder, account_enc: encryptAccount(account) } : {}),
+          })
+          .select("id, name, phone, access_token")
+          .single();
+        if (error || !created) throw error;
+        const sent = f.sendLink === false ? false : await sendDriverLink(created);
+        await auditLog(user.id, "driver.create", created.id, { name, vehicleNumber });
+        return NextResponse.json({
+          ok: true,
+          link: driverLinkUrl(created.access_token),
+          message: `${name} 기사 등록 완료${sent ? " · 접속 링크 문자 발송" : " · 링크를 복사해 전달해 주세요"}`,
+        });
+      }
+      case "driver_update": {
+        const f = b.driver ?? {};
+        const patch: Record<string, unknown> = {};
+        if (f.name) patch.name = String(f.name).trim().slice(0, 30);
+        if (f.vehicleNumber) patch.vehicle_number = String(f.vehicleNumber).trim().slice(0, 20);
+        if (f.region !== undefined) patch.region = String(f.region).trim().slice(0, 50) || null;
+        if (f.memo !== undefined) patch.admin_memo = String(f.memo).trim().slice(0, 200) || null;
+        if (f.bank && f.account) {
+          const account = digits(String(f.account));
+          if (!(BANKS as readonly string[]).includes(f.bank) || account.length < 8 || !f.holder) return NextResponse.json({ error: "계좌 정보를 확인해 주세요." }, { status: 400 });
+          if (!isAccountStorageConfigured()) return NextResponse.json({ error: "계좌 저장 설정(PAYOUT_ENC_KEY)이 필요해요." }, { status: 503 });
+          Object.assign(patch, { bank_name: f.bank, account_holder: String(f.holder).trim().slice(0, 30), account_enc: encryptAccount(account) });
+        }
+        if (!Object.keys(patch).length) return NextResponse.json({ error: "변경할 내용이 없어요." }, { status: 400 });
+        await svc.from("drivers").update(patch).eq("id", b.driverId!);
+        await auditLog(user.id, "driver.update", b.driverId!, { fields: Object.keys(patch) });
+        return NextResponse.json({ ok: true, message: "기사 정보를 저장했어요." });
+      }
+      case "send_link": {
+        const { data: d } = await svc.from("drivers").select("name, phone, access_token, status").eq("id", b.driverId!).maybeSingle();
+        if (!d || d.status !== "approved") return NextResponse.json({ error: "활동 중인 기사만 보낼 수 있어요." }, { status: 409 });
+        const ok = await sendDriverLink(d);
+        return ok ? NextResponse.json({ ok: true, message: "접속 링크를 문자로 보냈어요." }) : NextResponse.json({ error: "문자를 보내지 못했어요(문자 설정 확인)." }, { status: 502 });
+      }
+      case "rotate_link": {
+        // 링크가 새거나 휴대폰을 바꿨을 때: 새 링크 발급 → 이전 링크·접속 모두 끊김
+        const token = crypto.randomBytes(16).toString("hex");
+        const { data: d } = await svc.from("drivers").update({ access_token: token }).eq("id", b.driverId!).select("name, phone, access_token, status").single();
+        if (d?.status === "approved") await sendDriverLink(d);
+        await auditLog(user.id, "driver.rotate_link", b.driverId!, {});
+        return NextResponse.json({ ok: true, message: "새 링크를 발급하고 문자로 보냈어요. 이전 링크는 더 이상 열리지 않아요." });
       }
       default:
         return NextResponse.json({ error: "알 수 없는 요청이에요." }, { status: 400 });
